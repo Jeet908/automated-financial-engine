@@ -98,9 +98,10 @@ app.include_router(index_routes.router)
 @app.exception_handler(Exception)
 async def unhandled_global_exception_handler(request: Request, exc: Exception):
     logger.exception("Unhandled server exception on %s %s: %s", request.method, request.url.path, exc)
+    detail = "Internal server error." if is_production else f"{type(exc).__name__}: {str(exc)}"
     return JSONResponse(
         status_code=500,
-        content={"detail": f"{type(exc).__name__}: {str(exc)}"},
+        content={"detail": detail},
     )
 
 STATIC_DIR = PROJECT_ROOT / "src" / "portal" / "static"

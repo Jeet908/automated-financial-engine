@@ -34,8 +34,8 @@ def load_session_secret() -> str:
             secret_path.write_text(secrets.token_urlsafe(48), encoding="utf-8")
         return secret_path.read_text(encoding="utf-8").strip()
     except Exception as exc:
-        logger.warning("Could not persist session secret to disk (%s); using secure fallback.", exc)
-        return hashlib.sha256(b"marketlens-ephemeral-session-secret-fallback").hexdigest()
+        logger.warning("Could not persist session secret to disk (%s); using random ephemeral secret.", exc)
+        return secrets.token_urlsafe(48)
 
 
 def hash_password(password: str) -> str:
@@ -69,7 +69,9 @@ def check_csrf(request: Request) -> None:
     auth_header = request.headers.get("authorization", "")
     if request.headers.get("x-api-key") or auth_header.startswith("Bearer ml_live_"):
         return
-    if getattr(request.state, "is_guest", False) or request.session.get("is_guest") or request.headers.get("x-guest-run") == "1":
+    if getattr(request.state, "is_guest", False) or request.session.get("is_guest"):
+        return
+    if request.headers.get("x-guest-run") == "1" and not request.session.get("user_id"):
         return
     session_token = request.session.get("csrf_token")
     cookie_token = request.cookies.get(CSRF_COOKIE)

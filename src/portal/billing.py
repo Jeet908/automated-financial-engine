@@ -49,6 +49,25 @@ class CheckoutVerification(BaseModel):
     razorpay_signature: str
 
 
+def _is_production() -> bool:
+    return os.environ.get("APP_ENV") == "production" or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+
+
+def _sandbox_allowed() -> bool:
+    if not _is_production():
+        return True
+    return os.environ.get("ALLOW_BILLING_SANDBOX", "").strip().lower() in ("1", "true", "yes")
+
+
+def _validate_redirect_url(url: str | None, base_url: str, default_url: str) -> str:
+    if not url:
+        return default_url
+    cleaned = url.strip()
+    if not (cleaned.startswith(base_url + "/") or cleaned == base_url):
+        raise HTTPException(status_code=400, detail="Invalid redirect URL origin.")
+    return cleaned
+
+
 def _public_base_url(request: Request) -> str:
     configured = os.environ.get("PUBLIC_APP_URL")
     railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
@@ -181,8 +200,10 @@ async def create_checkout(
     plan_env = str(plan.get("razorpay_plan_env") or "")
     provider_plan_id = os.environ.get(plan_env)
 
-    # Fail-safe zero-credential sandbox upgrade when live merchant keys are not yet bound
+    # Fail-safe zero-credential sandbox upgrade when live merchant keys are not yet bound (blocked in production unless explicitly allowed)
     if not has_razorpay_keys or not provider_plan_id:
+        if not _sandbox_allowed():
+            raise HTTPException(status_code=503, detail="Razorpay checkout is not configured for production.")
         sub_id = f"sub_demo_{uuid4().hex[:12]}"
         subscription = current_subscription or Subscription(user_id=user.id, tenant_id=user.tenant_id)
         subscription.provider = "razorpay_demo"
@@ -410,8 +431,16 @@ async def create_stripe_checkout(
         raise HTTPException(status_code=409, detail="Cancel or change your existing subscription before checking out.")
 
     base_url = _public_base_url(request)
-    success_url = payload.success_url or f"{base_url}/?checkout=success&session_id={{CHECKOUT_SESSION_ID}}"
-    cancel_url = payload.cancel_url or f"{base_url}/?checkout=cancel"
+    success_url = _validate_redirect_url(
+        payload.success_url,
+        base_url,
+        f"{base_url}/?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
+    )
+    cancel_url = _validate_redirect_url(
+        payload.cancel_url,
+        base_url,
+        f"{base_url}/?checkout=cancel",
+    )
 
     stripe_key = os.environ.get("STRIPE_SECRET_KEY")
     price_id = _stripe_price_id(payload.plan_key, currency)
@@ -460,6 +489,8 @@ async def create_stripe_checkout(
             }
 
     # Zero-credential mock session for local tests and offline dev
+    if not _sandbox_allowed():
+        raise HTTPException(status_code=503, detail="Stripe checkout is not configured for production.")
     mock_id = f"cs_test_{uuid4().hex[:16]}"
     mock_url = f"{base_url}/?mock_stripe_checkout=1&session_id={mock_id}&plan={payload.plan_key}&currency={currency}"
     return {
@@ -518,6 +549,8 @@ async def stripe_webhook(
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Webhook signature verification failed: {exc}")
     else:
+        if _is_production():
+            raise HTTPException(status_code=503, detail="Stripe webhooks are not configured for production.")
         try:
             event = json.loads(body.decode("utf-8"))
         except Exception:
@@ -607,6 +640,8 @@ def activate_sandbox_subscription(
     Provisions pro or business tier with immediate credit unlock.
     """
     check_csrf(request)
+    if not _sandbox_allowed():
+        raise HTTPException(status_code=403, detail="Sandbox activation is disabled in production.")
     plan_key = payload.plan_key if payload.plan_key in ("pro", "business") else "pro"
     catalog = plan_catalog()
     plan_info = catalog.get(plan_key, catalog["pro"])
