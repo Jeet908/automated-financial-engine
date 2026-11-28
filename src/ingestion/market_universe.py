@@ -283,6 +283,12 @@ class MarketUniverseManager:
                 if isinstance(raw, dict) and "champions" in raw:
                     pool = raw.get("candidate_pool") or raw["champions"]
                     if len(pool) > 100:
+                        for item in pool:
+                            if item.get("ticker") == "L&T.NS":
+                                item["ticker"] = "LT.NS"
+                        for item in raw["champions"]:
+                            if item.get("ticker") == "L&T.NS":
+                                item["ticker"] = "LT.NS"
                         self._candidate_pool = pool
                         self._universe = raw["champions"][:100]
                         if "updated_at" in raw:

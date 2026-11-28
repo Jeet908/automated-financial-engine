@@ -330,7 +330,6 @@ async def get_daily_stochastic_preview():
         from src.ingestion.market_universe import market_universe
         from src.ingestion.live_web_scraper import LiveWebScraper
         from financial_engine.engine import FinancialEngine
-        from financial_engine.core.config import ModelConfiguration
 
         champions = market_universe.get_top_100(limit=25)
         pick = champions[utc_now().date().toordinal() % len(champions)] if champions else {"ticker": "AAPL", "name": "Apple Inc."}
@@ -338,8 +337,9 @@ async def get_daily_stochastic_preview():
 
         scraper = LiveWebScraper()
         company_data, _, json_config_path = scraper.discover_and_extract(ticker=ticker)
-        cfg = ModelConfiguration.from_json(json_config_path)
-        model = FinancialEngine(cfg).solve(run_mc=False, run_scenarios=True)
+        engine = FinancialEngine.from_json(json_config_path)
+        cfg = engine.config
+        model = engine.solve(run_mc=False, run_scenarios=True)
 
         base_price = float(model.value_per_share)
         base_wacc = float(model.wacc)
