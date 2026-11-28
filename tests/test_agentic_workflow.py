@@ -144,3 +144,59 @@ def test_portal_ui_and_memo_include_quant_reviewer():
     model = FinancialEngine.from_template("kaveri_foods").solve(run_mc=True, mc_iterations=100)
     memo_md = ExecutiveMemoGenerator(model).render()
     assert "## 7. Quant Reviewer Agent & IC Guardrails" in memo_md
+
+
+def test_coa_agent_llm_fallback_label_only_and_guardrails(monkeypatch):
+    import json
+
+    df = pd.DataFrame(
+        {
+            "Ledger Head": ["Bespoke Alpha Inflow", "Secret Numeric Line"],
+            "FY24A": ["999.99", "111.11"],
+            "FY25A": ["1234.56", "222.22"],
+        }
+    )
+
+    # 1. Opt-in disabled by default even if API key is present
+    monkeypatch.delenv("ENABLE_LLM_COA_FALLBACK", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
+    _, rep_disabled = CoAMappingAgent().map_unmatched_rows(df, ["FY24A", "FY25A"], set())
+    assert rep_disabled["llm_fallback_active"] is False
+
+    # 2. Opt-in enabled: verify only labels are transmitted (no numbers), allowlist & >=0.75 enforced
+    captured_payloads = []
+
+    class _FakeResp:
+        def __init__(self, body: bytes):
+            self._body = body
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=5.0):
+        assert timeout == 5.0
+        body_str = req.data.decode("utf-8")
+        captured_payloads.append(body_str)
+        # Ensure zero numeric ledger values leave the server
+        assert "999.99" not in body_str
+        assert "1234.56" not in body_str
+        content = json.dumps([
+            {"raw_label": "Bespoke Alpha Inflow", "canonical_field": "revenue", "confidence": 0.91},
+            {"raw_label": "Secret Numeric Line", "canonical_field": "not_a_real_field", "confidence": 0.99},
+        ])
+        return _FakeResp(json.dumps({"choices": [{"message": {"content": content}}]}).encode("utf-8"))
+
+    monkeypatch.setenv("ENABLE_LLM_COA_FALLBACK", "1")
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+
+    mapped, rep_enabled = CoAMappingAgent().map_unmatched_rows(df, ["FY24A", "FY25A"], set())
+    assert len(captured_payloads) == 1
+    assert rep_enabled["llm_fallback_active"] is True
+    assert mapped["revenue"] == [999.99, 1234.56]
+    assert "Secret Numeric Line" in rep_enabled["unmapped_labels"]

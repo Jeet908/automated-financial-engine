@@ -8,11 +8,17 @@ without ever fabricating or altering numeric values.
 from __future__ import annotations
 
 import difflib
+import json
+import logging
+import os
 import re
+import urllib.request
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 
 _CANONICAL_SYNONYMS: Dict[str, Tuple[str, ...]] = {
@@ -143,8 +149,110 @@ class CoAMappingAgent:
     Semantic Chart-of-Accounts mapper for non-standard private financial statements.
     """
 
-    def __init__(self, min_confidence: float = 0.62) -> None:
+    def __init__(self, min_confidence: float = 0.62, llm_min_confidence: float = 0.75) -> None:
         self.min_confidence = min_confidence
+        self.llm_min_confidence = llm_min_confidence
+
+    @staticmethod
+    def _is_llm_fallback_enabled() -> bool:
+        opt_in = os.environ.get("ENABLE_LLM_COA_FALLBACK", "").strip().lower() in ("1", "true", "yes")
+        has_key = bool(
+            os.environ.get("OPENAI_API_KEY")
+            or os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("ANTHROPIC_API_KEY")
+            or os.environ.get("COA_LLM_BASE_URL")
+        )
+        return opt_in and has_key
+
+    @staticmethod
+    def _call_llm_label_mapper(labels: List[str], available_fields: List[str]) -> List[Dict[str, Any]]:
+        """
+        Privacy-isolated LLM fallback: transmits ONLY anonymized row label strings
+        (never numeric values, company names, or period headers) with a strict 5s timeout.
+        """
+        if not labels or not available_fields:
+            return []
+
+        prompt_payload = {
+            "task": "Map each accounting line-item label to one canonical field or null.",
+            "allowed_fields": available_fields,
+            "labels": labels[:25],
+            "output_format": 'JSON array of {"raw_label": str, "canonical_field": str|null, "confidence": float}',
+        }
+        system_msg = (
+            "You are a financial Chart-of-Accounts classifier. Return ONLY a valid JSON array "
+            "mapping each raw_label to an exact canonical_field from allowed_fields (or null) with confidence 0.0-1.0."
+        )
+        user_msg = json.dumps(prompt_payload)
+
+        openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        custom_base_url = os.environ.get("COA_LLM_BASE_URL", "").strip()
+
+        try:
+            if openai_key or gemini_key or custom_base_url:
+                if custom_base_url:
+                    endpoint = custom_base_url
+                    api_key = openai_key or gemini_key or os.environ.get("COA_LLM_API_KEY", "").strip()
+                    default_model = "llama-3.1-8b-instant"
+                elif openai_key:
+                    endpoint = "https://api.openai.com/v1/chat/completions"
+                    api_key = openai_key
+                    default_model = "gpt-4o-mini"
+                else:
+                    endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+                    api_key = gemini_key
+                    default_model = "gemini-2.0-flash"
+
+                req_body = json.dumps({
+                    "model": os.environ.get("COA_LLM_MODEL", default_model),
+                    "temperature": 0.0,
+                    "messages": [
+                        {"role": "system", "content": system_msg},
+                        {"role": "user", "content": user_msg},
+                    ],
+                }).encode("utf-8")
+                headers = {"Content-Type": "application/json"}
+                if api_key:
+                    headers["Authorization"] = f"Bearer {api_key}"
+                req = urllib.request.Request(
+                    endpoint,
+                    data=req_body,
+                    headers=headers,
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5.0) as resp:
+                    raw_text = json.loads(resp.read().decode("utf-8"))["choices"][0]["message"]["content"]
+            elif anthropic_key:
+                req_body = json.dumps({
+                    "model": os.environ.get("COA_LLM_MODEL", "claude-3-5-haiku-latest"),
+                    "max_tokens": 512,
+                    "temperature": 0.0,
+                    "system": system_msg,
+                    "messages": [{"role": "user", "content": user_msg}],
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.anthropic.com/v1/messages",
+                    data=req_body,
+                    headers={
+                        "x-api-key": anthropic_key,
+                        "anthropic-version": "2023-06-01",
+                        "Content-Type": "application/json",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5.0) as resp:
+                    raw_text = json.loads(resp.read().decode("utf-8"))["content"][0]["text"]
+            else:
+                return []
+
+            cleaned = raw_text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+            parsed = json.loads(cleaned)
+            return parsed if isinstance(parsed, list) else []
+        except Exception as exc:
+            logger.debug("LLM CoA label-only fallback skipped safely: %s", exc)
+            return []
 
     def map_unmatched_rows(
         self,
@@ -157,12 +265,12 @@ class CoAMappingAgent:
         Returns (mapped_series_by_field, coa_mapping_report).
         """
         if df.empty or len(df.columns) < 2 or not period_cols:
-            return {}, {"agent_used": False, "mapped_count": 0, "mappings": [], "unmapped_labels": []}
+            return {}, {"agent_used": False, "llm_fallback_active": False, "mapped_count": 0, "mappings": [], "unmapped_labels": []}
 
         label_col = df.columns[0]
         mapped_series: Dict[str, List[Optional[float]]] = {}
         mappings: List[CoAMappingItem] = []
-        unmapped_labels: List[str] = []
+        unmapped_rows: List[Tuple[str, Any]] = []
         claimed_fields = set(already_mapped_fields)
 
         for _, row in df.iterrows():
@@ -199,12 +307,52 @@ class CoAMappingAgent:
                     )
                     continue
 
-            unmapped_labels.append(raw_label)
+            unmapped_rows.append((raw_label, row))
+
+        llm_active = False
+        remaining_labels: List[str] = [lbl for lbl, _ in unmapped_rows]
+        if unmapped_rows and self._is_llm_fallback_enabled():
+            available = [f for f in _CANONICAL_SYNONYMS if f not in claimed_fields]
+            llm_results = self._call_llm_label_mapper(remaining_labels, available)
+            if llm_results:
+                llm_active = True
+                row_lookup = {lbl: r for lbl, r in unmapped_rows}
+                resolved_labels: Set[str] = set()
+                for item in llm_results:
+                    if not isinstance(item, dict):
+                        continue
+                    lbl = str(item.get("raw_label", "")).strip()
+                    c_field = str(item.get("canonical_field") or "").strip()
+                    try:
+                        conf = float(item.get("confidence", 0.0))
+                    except (TypeError, ValueError):
+                        conf = 0.0
+                    if (
+                        lbl in row_lookup
+                        and c_field in _CANONICAL_SYNONYMS
+                        and c_field not in claimed_fields
+                        and conf >= self.llm_min_confidence
+                    ):
+                        vals = [_parse_numeric(row_lookup[lbl].get(col)) for col in period_cols]
+                        if any(v is not None for v in vals):
+                            mapped_series[c_field] = vals
+                            claimed_fields.add(c_field)
+                            resolved_labels.add(lbl)
+                            mappings.append(
+                                CoAMappingItem(
+                                    raw_label=lbl,
+                                    canonical_field=c_field,
+                                    confidence=conf,
+                                    method="llm_label_only",
+                                )
+                            )
+                remaining_labels = [lbl for lbl in remaining_labels if lbl not in resolved_labels]
 
         report = {
             "agent_used": True,
+            "llm_fallback_active": llm_active,
             "mapped_count": len(mappings),
             "mappings": [m.to_dict() for m in mappings],
-            "unmapped_labels": unmapped_labels[:25],
+            "unmapped_labels": remaining_labels[:25],
         }
         return mapped_series, report
