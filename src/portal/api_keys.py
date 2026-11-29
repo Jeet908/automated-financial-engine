@@ -25,6 +25,7 @@ from .plans import account_summary, require_plan_feature
 from .security import check_csrf
 
 router = APIRouter(prefix="/api/v1/keys", tags=["api_keys"])
+ALLOWED_API_SCOPES = {"model:read", "model:write", "diagnostics:read", "audit:read"}
 
 
 class CreateKeyRequest(BaseModel):
@@ -46,6 +47,9 @@ def create_key(
     """
     if auth.auth_type == "session":
         check_csrf(request)
+    invalid_scopes = [s for s in payload.scopes if s not in ALLOWED_API_SCOPES]
+    if invalid_scopes or not payload.scopes:
+        raise HTTPException(status_code=422, detail=f"Invalid API scopes: {invalid_scopes or 'empty'}.")
     require_plan_feature("api_keys", db, auth.user)
     record, secret_key = create_api_key(
         session=db,

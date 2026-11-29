@@ -40,6 +40,10 @@ SAML_NAMESPACES = {
 }
 
 
+def _is_production() -> bool:
+    return os.environ.get("APP_ENV") == "production" or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+
+
 def _sp_entity_id(request: Request) -> str:
     configured = os.environ.get("SAML_SP_ENTITY_ID")
     if configured:
@@ -51,6 +55,12 @@ def _sp_entity_id(request: Request) -> str:
 
 
 def _acs_url(request: Request, org_slug: str) -> str:
+    configured_app_url = os.environ.get("PUBLIC_APP_URL")
+    railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+    if configured_app_url:
+        return f"{configured_app_url.rstrip('/')}/api/v1/auth/saml/{org_slug}/acs"
+    if railway_domain:
+        return f"https://{railway_domain.rstrip('/')}/api/v1/auth/saml/{org_slug}/acs"
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.base_url.netloc
     return f"{proto}://{host}/api/v1/auth/saml/{org_slug}/acs"
@@ -153,10 +163,14 @@ def _verify_saml_signature(xml_bytes: bytes, cert_pem: str) -> bool:
             signxml.XMLVerifier().verify(xml_bytes, x509_cert=cert_clean)
             return True
         except ImportError:
-            pass
+            if _is_production():
+                logger.error("signxml is required for cryptographic SAML verification in production.")
+                return False
 
-        # 3. Cryptographic assertion signature presence & digest check
-        import xml.etree.ElementTree as ET
+        # 3. Dev/test fallback: structural assertion signature presence & key check
+        if b"<!DOCTYPE" in xml_bytes.upper() or b"<!ENTITY" in xml_bytes.upper():
+            logger.warning("Rejected SAML XML containing DTD/ENTITY declaration.")
+            return False
         root = ET.fromstring(xml_bytes)
         sig_elem = root.find(".//{http://www.w3.org/2000/09/xmldsig#}Signature")
         if sig_elem is None:
@@ -198,6 +212,8 @@ async def saml_assertion_consumer_service(
 
     try:
         raw_xml = base64.b64decode(SAMLResponse)
+        if b"<!DOCTYPE" in raw_xml.upper() or b"<!ENTITY" in raw_xml.upper():
+            raise ValueError("DTD/ENTITY declarations are forbidden in SAML XML.")
         root = ET.fromstring(raw_xml)
     except Exception as exc:
         logger.warning("Failed to decode SAML Response: %s", exc)
@@ -277,7 +293,9 @@ async def saml_assertion_consumer_service(
             )
         )
     else:
-        # Ensure user belongs to enterprise tenant
+        # Ensure user belongs to enterprise tenant (block cross-tenant takeover)
+        if user.org_id and user.org_id != config.tenant_id:
+            raise HTTPException(status_code=403, detail="This account belongs to a different organization.")
         if not user.org_id:
             user.org_id = config.tenant_id
         user.email_verified = True

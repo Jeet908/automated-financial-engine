@@ -63,3 +63,32 @@ def test_csrf_rejects_x_guest_run_header_on_authenticated_session():
         assert False, "Expected 403 when x-guest-run is sent on an authenticated session"
     except HTTPException as exc:
         assert exc.status_code == 403
+
+
+def test_erp_oauth_callback_rejects_unsigned_or_tampered_state(monkeypatch):
+    client = TestClient(app)
+    # Tampered 4-part signature always rejected
+    resp_tampered = client.get("/api/v1/erp/zoho/callback?code=evil_code&state=fake_nonce:victim_tenant:zoho:bad_sig")
+    assert resp_tampered.status_code == 400
+
+    # Unsigned 3-part state rejected in production
+    monkeypatch.setenv("APP_ENV", "production")
+    resp_prod = client.get("/api/v1/erp/zoho/callback?code=evil_code&state=fake_nonce:victim_tenant:zoho")
+    assert resp_prod.status_code == 400
+
+
+def test_saml_signature_rejects_dtd_and_missing_signxml_in_prod(monkeypatch):
+    from src.portal.saml_sso import _verify_saml_signature
+
+    assert _verify_saml_signature(b"<!DOCTYPE foo><samlp:Response/>", "dummy") is False
+
+    monkeypatch.setenv("APP_ENV", "production")
+    # Even if a valid cert were present, missing signxml in production must fail closed
+    assert _verify_saml_signature(b"<samlp:Response/>", "invalid_cert") is False
+
+
+def test_api_key_create_rejects_arbitrary_scopes():
+    from src.portal.api_keys import ALLOWED_API_SCOPES
+
+    assert "admin:all" not in ALLOWED_API_SCOPES
+    assert {"model:read", "model:write", "diagnostics:read", "audit:read"} == ALLOWED_API_SCOPES

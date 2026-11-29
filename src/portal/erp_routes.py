@@ -6,7 +6,10 @@ across Xero, QuickBooks Online, Zoho Books, NetSuite, and TallyPrime.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
+import os
 import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List
@@ -31,7 +34,7 @@ from src.portal.database import (
 )
 from src.portal.dependencies import AuthContext, get_verified_user, require_scope
 from src.portal.plans import require_plan_feature, reserve_job
-from src.portal.security import check_csrf
+from src.portal.security import check_csrf, load_session_secret
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/erp", tags=["erp"])
@@ -125,7 +128,13 @@ def connect_erp_provider(
     if not adapter_cls:
         raise HTTPException(status_code=400, detail=f"Unsupported ERP provider '{provider}'.")
 
-    state = f"{secrets.token_urlsafe(24)}:{user.tenant_id}:{prov_key}"
+    base_state = f"{secrets.token_urlsafe(24)}:{user.tenant_id}:{prov_key}"
+    sig = hmac.new(
+        load_session_secret().encode("utf-8"),
+        base_state.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:32]
+    state = f"{base_state}:{sig}"
     adapter = adapter_cls()
     auth_url = adapter.get_authorize_url(state=state)
 
@@ -153,7 +162,23 @@ def erp_oauth_callback(
         raise HTTPException(status_code=400, detail="Invalid ERP provider.")
 
     parts = state.split(":")
-    tenant_id = parts[1] if len(parts) >= 2 else "default_tenant"
+    is_prod = os.environ.get("APP_ENV") == "production" or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+    if len(parts) == 4:
+        if parts[2] != prov_key:
+            raise HTTPException(status_code=400, detail="Invalid OAuth state parameter.")
+        base_state = f"{parts[0]}:{parts[1]}:{parts[2]}"
+        expected_sig = hmac.new(
+            load_session_secret().encode("utf-8"),
+            base_state.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()[:32]
+        if not hmac.compare_digest(expected_sig, parts[3]):
+            raise HTTPException(status_code=400, detail="OAuth state signature verification failed.")
+        tenant_id = parts[1]
+    elif len(parts) == 3 and parts[2] == prov_key and not is_prod:
+        tenant_id = parts[1]
+    else:
+        raise HTTPException(status_code=400, detail="Invalid or unsigned OAuth state parameter.")
 
     adapter = adapter_cls()
     token_data = adapter.exchange_code(code=code, redirect_uri="")
