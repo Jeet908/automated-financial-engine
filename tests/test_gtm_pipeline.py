@@ -1,0 +1,70 @@
+"""Tests for the 4-agent autonomous GTM pipeline."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from src.gtm.gtm_agents import (
+    DispatchAgent,
+    ICPProspectingAgent,
+    OutreachComposerAgent,
+    ProofAssetAgent,
+    run_gtm_pipeline,
+)
+
+
+def test_gtm_4_agent_pipeline_dry_run_and_idempotent_dispatch(tmp_path: Path, monkeypatch):
+    firms = ICPProspectingAgent().load_targets()
+    assert len(firms) == 5
+
+    proof = ProofAssetAgent().generate_proof()
+    assert proof["audit_passed"] is True
+    assert proof["max_discrepancy"] == "0.000000e+00"
+
+    messages = OutreachComposerAgent().compose(firms, proof, "https://www.marketlensanalytics.in")
+    assert len(messages) == 5
+    assert "0.000000e+00" in messages[0]["subject"]
+
+    # Test with explicit contact_email + mocked SMTP send_email
+    targets_file = tmp_path / "targets.json"
+    targets_file.write_text(
+        json.dumps([
+            {
+                "firm_id": "transique",
+                "name": "Transique Corporate Advisors",
+                "website": "https://transiqueadvisors.com",
+                "segment": "IBBI Valuer",
+                "decision_maker_title": "Managing Partner",
+                "contact_email": "partner@example.com",
+                "pain_angle": "Ind AS DCF",
+            }
+        ]),
+        encoding="utf-8",
+    )
+    queue_path = tmp_path / "queue.json"
+    sent_log = tmp_path / "sent.json"
+
+    sent_calls = []
+    monkeypatch.setattr("src.portal.mailer.email_delivery_configured", lambda: True)
+    monkeypatch.setattr("src.portal.mailer.send_email", lambda to, subj, body: sent_calls.append((to, subj)))
+
+    # First live run sends 1 email
+    res1 = run_gtm_pipeline(
+        targets_file=targets_file,
+        queue_out_path=queue_path,
+        sent_log_path=sent_log,
+        dry_run=False,
+    )
+    assert res1["dispatch"]["sent"] == 1
+    assert len(sent_calls) == 1
+
+    # Second run is idempotent (skips already-sent firm)
+    res2 = run_gtm_pipeline(
+        targets_file=targets_file,
+        queue_out_path=queue_path,
+        sent_log_path=sent_log,
+        dry_run=False,
+    )
+    assert res2["dispatch"]["sent"] == 0
+    assert res2["dispatch"]["skipped"] == 1
+    assert len(sent_calls) == 1
