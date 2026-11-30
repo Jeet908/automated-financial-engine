@@ -18,6 +18,7 @@ from src.portal.database import database_ready, get_storage_backend, init_databa
 from src.portal.mailer import email_delivery_configured
 from src.portal.security import SESSION_COOKIE, load_session_secret
 from src.observability.telemetry import sla_tracker
+from src.observability.security_watchdog import start_security_watchdog_daemon, watchdog
 from src.storage.object_store import check_object_storage_connectivity, is_s3_configured
 from src.workers.celery_app import check_redis_connectivity
 
@@ -98,6 +99,12 @@ app.include_router(index_routes.router)
 @app.exception_handler(Exception)
 async def unhandled_global_exception_handler(request: Request, exc: Exception):
     logger.exception("Unhandled server exception on %s %s: %s", request.method, request.url.path, exc)
+    watchdog.capture_runtime_incident(
+        category="unhandled_500",
+        route=request.url.path,
+        exc_type=type(exc).__name__,
+        summary=str(exc) if not is_production else "Masked in production",
+    )
     detail = "Internal server error." if is_production else f"{type(exc).__name__}: {str(exc)}"
     return JSONResponse(
         status_code=500,
@@ -237,6 +244,15 @@ async def health_check():
 async def health_sla():
     """Returns real-time SLA metrics, 99.9% availability, and upstream schema drift events."""
     return sla_tracker.get_summary()
+
+
+@app.get("/api/v1/health/security-watchdog")
+async def health_security_watchdog():
+    """Returns continuous security posture & self-debug watchdog status."""
+    report = watchdog.audit_security_posture()
+    if is_production:
+        report = {k: v for k, v in report.items() if k != "recent_incidents"}
+    return report
 
 
 def _legal_page(title: str, paragraphs: list[str]) -> str:
@@ -442,7 +458,8 @@ def _start_daily_background_refresh() -> None:
 _start_daily_background_refresh()
 
 
-def _start_workspace_ttl_purger() -> None:
+def _start_workspace_ttl_purger()
+start_security_watchdog_daemon(interval_seconds=int(os.environ.get("WATCHDOG_INTERVAL_SECONDS", "900"))) -> None:
     """Periodic daemon that purges expired tenant job workspaces from DATA_DIR (default 24h TTL)."""
     import threading
     import time
@@ -462,6 +479,7 @@ def _start_workspace_ttl_purger() -> None:
 
 
 _start_workspace_ttl_purger()
+start_security_watchdog_daemon(interval_seconds=int(os.environ.get("WATCHDOG_INTERVAL_SECONDS", "900")))
 
 
 if __name__ == "__main__":
