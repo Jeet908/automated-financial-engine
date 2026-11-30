@@ -48,8 +48,12 @@ def test_index_html_uses_es_module_architecture():
         "src/portal/index.html must include <script type=\"module\" src=\"/static/main.js\"></script>"
     )
 
-    # 2. Must not contain any inline <script> blocks (only external script src tags)
-    script_blocks = re.findall(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>', content, flags=re.DOTALL | re.IGNORECASE)
+    # 2. Must not contain any inline <script> JS blocks (only external script src tags or JSON-LD metadata)
+    script_blocks = re.findall(
+        r'<script(?![^>]*\bsrc=)(?![^>]*type=["\']application/ld\+json["\'])[^>]*>(.*?)</script>',
+        content,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
     # Strip any empty whitespace scripts if any
     non_empty_inline_scripts = [s.strip() for s in script_blocks if s.strip()]
     assert len(non_empty_inline_scripts) == 0, (
