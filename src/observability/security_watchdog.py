@@ -8,10 +8,12 @@ Integrates principles from:
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
 import time
+import urllib.request
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -42,14 +44,78 @@ class SecurityAndDebugWatchdog:
     incidents for self-debugging, and exposes non-sensitive telemetry.
     """
 
-    def __init__(self, max_incidents: int = 200) -> None:
+    def __init__(self, max_incidents: int = 200, alert_cooldown_seconds: int = 3600) -> None:
         self._lock = threading.Lock()
         self._incidents: Deque[Dict[str, Any]] = deque(maxlen=max_incidents)
         self._last_audit: Dict[str, Any] | None = None
+        self._last_alert_sent: Dict[str, float] = {}
+        self._alert_cooldown_seconds = alert_cooldown_seconds
 
     @staticmethod
     def _is_production() -> bool:
         return os.environ.get("APP_ENV") == "production" or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+
+    def notify_if_needed(
+        self,
+        *,
+        alert_key: str,
+        title: str,
+        detail: str,
+        severity: str = "CRITICAL",
+    ) -> bool:
+        """
+        Dispatches a rate-limited, secret-free alert to SECURITY_ALERT_WEBHOOK_URL
+        and/or SECURITY_ALERT_EMAIL. Returns True if at least one channel dispatched.
+        """
+        webhook_url = os.environ.get("SECURITY_ALERT_WEBHOOK_URL", "").strip()
+        alert_email = os.environ.get("SECURITY_ALERT_EMAIL", "").strip()
+        if not webhook_url and not alert_email:
+            return False
+
+        now_ts = time.monotonic()
+        with self._lock:
+            last_ts = self._last_alert_sent.get(alert_key)
+            if last_ts is not None and (now_ts - last_ts) < self._alert_cooldown_seconds:
+                return False
+            self._last_alert_sent[alert_key] = now_ts
+
+        dispatched = False
+        env_label = "production" if self._is_production() else "development"
+        if webhook_url:
+            try:
+                body = json.dumps(
+                    {
+                        "text": f"[{severity}] MarketLens ({env_label}) — {title}: {detail[:240]}",
+                        "alert_key": alert_key,
+                        "severity": severity,
+                        "environment": env_label,
+                    }
+                ).encode("utf-8")
+                req = urllib.request.Request(
+                    webhook_url,
+                    data=body,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5.0):
+                    dispatched = True
+            except Exception as exc:
+                logger.warning("[Watchdog] Alert webhook failed safely: %s", exc)
+
+        if alert_email:
+            try:
+                from src.portal.mailer import email_delivery_configured, send_email
+                if email_delivery_configured():
+                    send_email(
+                        alert_email,
+                        f"[{severity}] MarketLens Watchdog ({env_label}): {title}",
+                        f"Severity: {severity}\nEnvironment: {env_label}\nAlert Key: {alert_key}\n\n{detail[:500]}\n",
+                    )
+                    dispatched = True
+            except Exception as exc:
+                logger.warning("[Watchdog] Alert email failed safely: %s", exc)
+
+        return dispatched
 
     def capture_runtime_incident(
         self,
@@ -69,6 +135,13 @@ class SecurityAndDebugWatchdog:
         }
         with self._lock:
             self._incidents.append(incident)
+        if category in ("unhandled_500", "critical"):
+            self.notify_if_needed(
+                alert_key=f"incident:{category}:{route[:80]}",
+                title=f"Runtime {exc_type} on {route[:80]}",
+                detail=summary or exc_type,
+                severity="HIGH",
+            )
         return incident
 
     def audit_security_posture(self) -> Dict[str, Any]:
@@ -198,6 +271,14 @@ def start_security_watchdog_daemon(interval_seconds: int = 900) -> None:
                         report["checks_passed"],
                         report["checks_total"],
                     )
+                    if report["status"] == "critical":
+                        failed_names = ", ".join(c["name"] for c in report["checks"] if not c["passed"])
+                        watchdog.notify_if_needed(
+                            alert_key="posture:critical",
+                            title="Critical Security Posture Drift",
+                            detail=f"Failed checks: {failed_names}",
+                            severity="CRITICAL",
+                        )
             except Exception as exc:
                 logger.warning("[Watchdog] Audit cycle note: %s", exc)
             time.sleep(max(60, interval_seconds))

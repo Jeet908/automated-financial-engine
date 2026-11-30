@@ -595,3 +595,21 @@ def daily_benchmark_refresh_task(self) -> dict[str, Any]:
     except Exception as exc:
         logger.warning("Regulatory mesh sync note: %s", exc)
         return {"status": "refreshed", "timestamp": utc_now().isoformat()}
+
+
+@_task_wrapper(
+    bind=True,
+    queue="scraper_daily",
+    autoretry_for=(ConnectionError, TimeoutError),
+    retry_backoff=True,
+    max_retries=2,
+)
+def daily_dunning_and_trial_check_task(self) -> dict[str, Any]:
+    """
+    Daily 08:00 UTC Celery Beat task sending idempotent trial-expiry & past-due dunning reminders.
+    """
+    init_database()
+    from src.workers.revenue_ops import run_trial_expiry_and_dunning_cycle
+
+    with database.SessionLocal() as db:
+        return run_trial_expiry_and_dunning_cycle(db)
