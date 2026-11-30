@@ -458,8 +458,7 @@ def _start_daily_background_refresh() -> None:
 _start_daily_background_refresh()
 
 
-def _start_workspace_ttl_purger()
-start_security_watchdog_daemon(interval_seconds=int(os.environ.get("WATCHDOG_INTERVAL_SECONDS", "900"))) -> None:
+def _start_workspace_ttl_purger() -> None:
     """Periodic daemon that purges expired tenant job workspaces from DATA_DIR (default 24h TTL)."""
     import threading
     import time
