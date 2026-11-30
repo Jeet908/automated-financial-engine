@@ -179,6 +179,17 @@ async def serve_portal():
     return portal_html.read_text(encoding="utf-8")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def serve_favicon():
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+        '<rect width="32" height="32" rx="8" fill="#059669"/>'
+        '<text x="16" y="21" text-anchor="middle" font-family="system-ui,sans-serif" '
+        'font-size="14" font-weight="800" fill="#ffffff">ML</text></svg>'
+    )
+    return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/benchmarks")
 @app.get("/indices")
 @app.get("/indices/{sector_slug}")
