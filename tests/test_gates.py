@@ -1,13 +1,17 @@
 import sys, json, math, os
-sys.path.insert(0, "C:/Users/HP/Downloads/Finance")
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import pytest
 
 TOLERANCE = 1e-4
 
 def load_fixture(name):
-    path = f"C:/Users/HP/Downloads/Finance/tests/fixtures/{name}"
-    with open(path) as f:
+    path = PROJECT_ROOT / "tests" / "fixtures" / name
+    with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 # ── GATE 1: Balance Sheet Identity ──────────────────────────────────────────
@@ -61,7 +65,6 @@ class TestGate3_FormulaErrors:
         from src.engine.orchestrator import ModelOrchestrator
         from src.exporters.workbook_compiler import WorkbookCompiler
         from src.exporters.formula_checker import FormulaChecker
-        import sys; sys.path.insert(0, "C:/Users/HP/Downloads/Finance")
         data = load_fixture("ind_as_fixture.json")
         orch = ModelOrchestrator()
         result = orch.run(data, scenarios=["Base","Bull","Bear"], n_years=5)
@@ -100,7 +103,7 @@ class TestGate5_LiveAPI:
         # Start FastAPI server on port 8765
         proc = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "src.ingestion.api:app", "--host", "127.0.0.1", "--port", "8765"],
-            cwd="C:/Users/HP/Downloads/Finance",
+            cwd=str(PROJECT_ROOT),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
         try:

@@ -254,6 +254,28 @@ def test_enterprise_saml_sso_flow_and_provisioning():
     org_slug = f"acme-{uuid.uuid4().hex[:6]}"
     tenant_id = f"tenant_{uuid.uuid4().hex[:8]}"
 
+    import pytest
+    cryptography = pytest.importorskip("cryptography")
+    from datetime import datetime, timezone
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "idp.okta.com")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(timezone.utc) + timedelta(days=30))
+        .sign(private_key, hashes.SHA256())
+    )
+    cert_pem = cert.public_bytes(serialization.Encoding.PEM).decode("utf-8")
+
     with database.SessionLocal() as db:
         save_saml_provider_config(
             db,
@@ -261,7 +283,7 @@ def test_enterprise_saml_sso_flow_and_provisioning():
             org_slug=org_slug,
             idp_entity_id="https://idp.okta.com/exk12345",
             idp_sso_url="https://acme.okta.com/app/acme/sso/saml",
-            idp_x509_cert_pem="-----BEGIN CERTIFICATE-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...\n-----END CERTIFICATE-----",
+            idp_x509_cert_pem=cert_pem,
             allowed_email_domains="acme.com,acmepartner.com",
             enabled=True,
         )
@@ -284,16 +306,21 @@ def test_enterprise_saml_sso_flow_and_provisioning():
     assert "SAMLRequest=" in login_resp.headers["location"]
 
     # 3. SAML ACS assertion processing
-    # Create valid SAML Response XML payload
+    # Create valid SAML Response XML payload with ds:Signature
+    dummy_sig = base64.b64encode(b"x" * 128).decode("utf-8")
     saml_response_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
     xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+    xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
     ID="s2{uuid.uuid4().hex}"
     Version="2.0"
     IssueInstant="2026-11-19T20:00:00Z">
     <samlp:Status>
         <samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
     </samlp:Status>
+    <ds:Signature>
+        <ds:SignatureValue>{dummy_sig}</ds:SignatureValue>
+    </ds:Signature>
     <saml:Assertion ID="a1" Version="2.0" IssueInstant="2026-11-19T20:00:00Z">
         <saml:Subject>
             <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">vp_finance@acme.com</saml:NameID>
@@ -303,9 +330,7 @@ def test_enterprise_saml_sso_flow_and_provisioning():
 
     encoded_xml = base64.b64encode(saml_response_xml.encode("utf-8")).decode("utf-8")
 
-    # Post ACS assertion (requires cryptography for SAML XML signature verification)
-    import pytest
-    pytest.importorskip("cryptography")
+    # Post ACS assertion
     acs_resp = client.post(
         f"/api/v1/auth/saml/{org_slug}/acs",
         data={"SAMLResponse": encoded_xml, "RelayState": org_slug},
