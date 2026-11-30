@@ -135,7 +135,7 @@ class TestGate5_LiveAPI:
             # 3. Upload all 3 fixtures via POST /api/v1/model/generate
             fixtures = ["ind_as_fixture.json", "startup_fixture.json", "gaap_fixture.json"]
             for fix in fixtures:
-                fix_path = f"C:/Users/HP/Downloads/Finance/tests/fixtures/{fix}"
+                fix_path = PROJECT_ROOT / "tests" / "fixtures" / fix
                 with open(fix_path, "rb") as f:
                     r_upload = client.post(
                         "/api/v1/model/generate",
