@@ -116,6 +116,11 @@ def process_file(
 
     pack_res["metadata"] = metadata
     pack_res["engine_output"] = engine_output
+    pack_res["coa_mapping_report"] = (
+        normalized.get("coa_mapping_report")
+        if isinstance(normalized, dict)
+        else getattr(normalized, "coa_mapping_report", None)
+    )
     return pack_res
 
 

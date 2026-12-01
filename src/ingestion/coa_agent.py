@@ -310,10 +310,12 @@ class CoAMappingAgent:
             unmapped_rows.append((raw_label, row))
 
         llm_active = False
+        llm_status = "disabled"
         remaining_labels: List[str] = [lbl for lbl, _ in unmapped_rows]
         if unmapped_rows and self._is_llm_fallback_enabled():
             available = [f for f in _CANONICAL_SYNONYMS if f not in claimed_fields]
             llm_results = self._call_llm_label_mapper(remaining_labels, available)
+            llm_status = "ok" if llm_results else "error_or_empty"
             if llm_results:
                 llm_active = True
                 row_lookup = {lbl: r for lbl, r in unmapped_rows}
@@ -351,6 +353,7 @@ class CoAMappingAgent:
         report = {
             "agent_used": True,
             "llm_fallback_active": llm_active,
+            "llm_status": llm_status,
             "mapped_count": len(mappings),
             "mappings": [m.to_dict() for m in mappings],
             "unmapped_labels": remaining_labels[:25],

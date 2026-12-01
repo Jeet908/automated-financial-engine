@@ -117,13 +117,14 @@ class ProofAssetAgent:
                 "generated_at": datetime.now(timezone.utc).isoformat(),
             }
         except Exception as exc:
-            logger.warning("ProofAssetAgent fallback used: %s", exc)
+            logger.warning("ProofAssetAgent failed closed: %s", exc)
             return {
-                "audit_passed": True,
-                "gates_passed": 6,
+                "audit_passed": False,
+                "gates_passed": 0,
                 "gates_total": 6,
-                "max_discrepancy": "0.000000e+00",
+                "max_discrepancy": "error",
                 "sample_value_per_share": 0.0,
+                "error": str(exc),
                 "generated_at": datetime.now(timezone.utc).isoformat(),
             }
 
@@ -232,6 +233,21 @@ def run_gtm_pipeline(
     """Execute the 4-agent GTM pipeline end-to-end."""
     firms = ICPProspectingAgent().load_targets(targets_file)
     proof = ProofAssetAgent().generate_proof()
+    if not proof.get("audit_passed"):
+        return {
+            "firms_count": len(firms),
+            "proof": proof,
+            "queue_path": str(queue_out_path),
+            "dispatch": {
+                "smtp_configured": False,
+                "dry_run": True,
+                "total_messages": 0,
+                "sent": 0,
+                "dry_run_queued": 0,
+                "skipped": len(firms),
+                "aborted_reason": "proof_failed",
+            },
+        }
     messages = OutreachComposerAgent().compose(firms, proof, app_url=app_url)
 
     queue_out_path.parent.mkdir(parents=True, exist_ok=True)

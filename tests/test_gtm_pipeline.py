@@ -68,3 +68,14 @@ def test_gtm_4_agent_pipeline_dry_run_and_idempotent_dispatch(tmp_path: Path, mo
     assert res2["dispatch"]["sent"] == 0
     assert res2["dispatch"]["skipped"] == 1
     assert len(sent_calls) == 1
+
+
+def test_gtm_pipeline_fails_closed_when_proof_fails(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        ProofAssetAgent,
+        "generate_proof",
+        lambda self: {"audit_passed": False, "gates_passed": 0, "gates_total": 6, "max_discrepancy": "error"},
+    )
+    res = run_gtm_pipeline(queue_out_path=tmp_path / "q.json", dry_run=False)
+    assert res["dispatch"]["sent"] == 0
+    assert res["dispatch"]["aborted_reason"] == "proof_failed"

@@ -198,5 +198,6 @@ def test_coa_agent_llm_fallback_label_only_and_guardrails(monkeypatch):
     mapped, rep_enabled = CoAMappingAgent().map_unmatched_rows(df, ["FY24A", "FY25A"], set())
     assert len(captured_payloads) == 1
     assert rep_enabled["llm_fallback_active"] is True
+    assert rep_enabled["llm_status"] == "ok"
     assert mapped["revenue"] == [999.99, 1234.56]
     assert "Secret Numeric Line" in rep_enabled["unmapped_labels"]

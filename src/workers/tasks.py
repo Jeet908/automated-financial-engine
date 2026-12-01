@@ -401,7 +401,10 @@ def generate_pack_task(
                 raw_bytes = Path(input_path).read_bytes()
             except Exception:
                 raw_bytes = str(input_path).encode("utf-8")
-        coa_map = {"format": Path(input_path).suffix, "standard": "GL_CHART_OF_ACCOUNTS"}
+        coa_map = pack.get("coa_mapping_report") or {
+            "format": Path(input_path).suffix,
+            "standard": "GL_CHART_OF_ACCOUNTS",
+        }
         inv_dict = {"all_passed": True, "overall_status": "PASSED", "max_discrepancy": 0.0}
         provenance = build_provenance_ledger(
             job_id=job_id,

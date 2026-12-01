@@ -195,7 +195,19 @@ class ExecutivePackCompiler:
                     break
 
         audit_passed = no_formula_errors and bs_balanced
-        quant_review = review_quant_anomalies(prepared_output, meta, kwargs.get("pain_points"))
+        pp_data = kwargs.get("pain_points") or base_scenario.get("pain_points")
+        if pp_data is None and normalized_financials is not None:
+            try:
+                from financial_engine.reporting.pain_points import diagnose
+                nf_dict = normalized_financials.model_dump() if hasattr(normalized_financials, "model_dump") else (
+                    normalized_financials if isinstance(normalized_financials, dict) else {}
+                )
+                if nf_dict.get("revenue") and nf_dict.get("cogs"):
+                    wacc_val = float(base_scenario.get("wacc", 0.10))
+                    pp_data = diagnose(nf_dict, wacc=wacc_val).to_dict()
+            except Exception:
+                pp_data = None
+        quant_review = review_quant_anomalies(prepared_output, meta, pp_data)
 
         # 4. Deliverable 2: 2-Page Institutional Valuation Tear-Sheet (.pdf)
         pdf_path = os.path.join(output_dir, f"{clean_name}_Valuation_TearSheet.pdf")

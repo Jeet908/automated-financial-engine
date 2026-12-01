@@ -159,6 +159,7 @@ def run_discovery_pipeline(
         metadata=comp_meta,
         output_dir=str(outbox_dir),
         clean_name=clean_name,
+        pain_points=getattr(model, "pain_points", None),
     )
 
     if not quiet:
