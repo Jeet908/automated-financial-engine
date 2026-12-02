@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -150,6 +151,7 @@ class OutreachComposerAgent:
                 f"- Auditability: 4-stage SHA-256 Merkle provenance certificate + 24h workspace auto-purge\n\n"
                 f"Complimentary Benchmark Offer: Reply with one anonymized .xlsx trial balance (company name removed) "
                 f"and we will return the full 4-file pack within 24 hours—or test 1 free run at {app_url}.\n\n"
+                f"To opt out of future notes, simply reply with 'unsubscribe'.\n\n"
                 f"Regards,\nMarketLens Analytics Team"
             )
             messages.append(
@@ -187,10 +189,28 @@ class DispatchAgent:
             encoding="utf-8",
         )
 
-    def dispatch(self, messages: List[Dict[str, Any]], *, dry_run: bool = True) -> Dict[str, Any]:
+    def dispatch(
+        self,
+        messages: List[Dict[str, Any]],
+        *,
+        dry_run: bool = True,
+        suppressed_emails: Optional[set[str]] = None,
+    ) -> Dict[str, Any]:
         from src.portal.mailer import email_delivery_configured, send_email
 
+        if not dry_run and os.environ.get("GTM_KILL_SWITCH", "").strip().lower() in ("1", "true", "yes"):
+            return {
+                "smtp_configured": email_delivery_configured(),
+                "dry_run": True,
+                "total_messages": len(messages),
+                "sent": 0,
+                "dry_run_queued": 0,
+                "skipped": len(messages),
+                "aborted_reason": "kill_switch_active",
+            }
+
         sent_ids = self._load_sent_ids()
+        suppressed = {e.strip().lower() for e in (suppressed_emails or set()) if e}
         smtp_ready = email_delivery_configured()
         sent_count = 0
         skipped_count = 0
@@ -199,7 +219,7 @@ class DispatchAgent:
         for msg in messages:
             fid = msg["firm_id"]
             to_addr = (msg.get("to_email") or "").strip()
-            if fid in sent_ids or not to_addr:
+            if fid in sent_ids or not to_addr or to_addr.lower() in suppressed:
                 skipped_count += 1
                 continue
             if dry_run or not smtp_ready:
@@ -207,10 +227,9 @@ class DispatchAgent:
                 continue
             send_email(to_addr, msg["subject"], msg["body"])
             sent_ids.add(fid)
-            sent_count += 1
-
-        if sent_count > 0:
+            # Persist immediately per firm so mid-batch crashes never double-send on retry
             self._save_sent_ids(sent_ids)
+            sent_count += 1
 
         return {
             "smtp_configured": smtp_ready,

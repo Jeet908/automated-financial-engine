@@ -79,3 +79,27 @@ def test_gtm_pipeline_fails_closed_when_proof_fails(tmp_path: Path, monkeypatch)
     res = run_gtm_pipeline(queue_out_path=tmp_path / "q.json", dry_run=False)
     assert res["dispatch"]["sent"] == 0
     assert res["dispatch"]["aborted_reason"] == "proof_failed"
+
+
+def test_gtm_dispatch_respects_kill_switch_and_suppression(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("src.portal.mailer.email_delivery_configured", lambda: True)
+    monkeypatch.setenv("GTM_KILL_SWITCH", "1")
+
+    res_ks = DispatchAgent(sent_log_path=tmp_path / "sent.json").dispatch(
+        [{"firm_id": "f1", "to_email": "a@example.com", "subject": "s", "body": "b"}],
+        dry_run=False,
+    )
+    assert res_ks["sent"] == 0
+    assert res_ks["aborted_reason"] == "kill_switch_active"
+
+    monkeypatch.delenv("GTM_KILL_SWITCH", raising=False)
+    sent = []
+    monkeypatch.setattr("src.portal.mailer.send_email", lambda to, subj, body: sent.append(to))
+    res_sup = DispatchAgent(sent_log_path=tmp_path / "sent2.json").dispatch(
+        [{"firm_id": "f1", "to_email": "optout@example.com", "subject": "s", "body": "b"}],
+        dry_run=False,
+        suppressed_emails={"optout@example.com"},
+    )
+    assert res_sup["sent"] == 0
+    assert res_sup["skipped"] == 1
+    assert len(sent) == 0

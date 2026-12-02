@@ -23,6 +23,7 @@ from .database import (
     SAMLProviderConfig,
     Subscription,
     User,
+    WebhookEvent,
     get_db,
     get_saml_config_by_org_slug,
     utc_now,
@@ -229,10 +230,17 @@ async def saml_assertion_consumer_service(
         logger.error("SAML IdP returned error status: %s", status_val)
         raise HTTPException(status_code=403, detail="SAML authentication was rejected by your Identity Provider.")
 
-    # 2. Signature verification
+    # 2. Signature verification & replay protection
     sig_valid = _verify_saml_signature(raw_xml, config.idp_x509_cert_pem)
     if not sig_valid:
         raise HTTPException(status_code=401, detail="SAML Response signature verification failed.")
+
+    resp_id = (root.attrib.get("ID") or "").strip()
+    if resp_id:
+        replay_key = f"saml:{org_slug}:{resp_id}"
+        if db.get(WebhookEvent, replay_key) is not None:
+            raise HTTPException(status_code=401, detail="SAML assertion replay detected.")
+        db.add(WebhookEvent(event_id=replay_key))
 
     # 3. Extract Subject / Email
     name_id_el = root.find(".//saml:NameID", SAML_NAMESPACES)
