@@ -103,9 +103,15 @@ export async function apiJobResult(jobId) {
                 try {
                     const update = await apiRequest(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
                     if (update.status === 'succeeded' && update.result) return update.result;
-                    if (update.status === 'failed') throw new Error(update.error || 'Valuation failed.');
+                    if (update.status === 'failed') {
+                        const failErr = new Error(update.error || 'Valuation failed.');
+                        failErr.isTerminalJobFailure = true;
+                        throw failErr;
+                    }
                 } catch (err) {
-                    if (err.message && err.message.includes('Valuation failed')) throw err;
+                    if (err.isTerminalJobFailure || err.status === 401 || err.status === 403 || err.status === 404) {
+                        throw err;
+                    }
                 }
             }
             throw new Error('Valuation polling timed out.');
@@ -574,14 +580,17 @@ export async function openAuditLedgerModal(jobId = null) {
                 renderDefaultChecks();
             } else {
                 checks.forEach(c => {
+                    const passed = c.passed !== false;
+                    const disc = Number(c.max_discrepancy || 0).toExponential(6);
+                    const badgeColor = passed ? '#10b981' : '#ef4444';
                     const row = document.createElement('div');
                     row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; font-size:12px; background:rgba(255,255,255,0.02); padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.04);';
                     row.innerHTML = `
                         <span style="color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-                            <span style="color:#10b981; font-weight:700;">✓</span> ${escapeHtml(c.name)}
+                            <span style="color:${badgeColor}; font-weight:700;">${passed ? '✓' : '✕'}</span> ${escapeHtml(c.name)}
                         </span>
-                        <span style="font-family:'JetBrains Mono', monospace; font-size:11px; color:#10b981; font-weight:600;">
-                            0.000000e+00 [PASS]
+                        <span style="font-family:'JetBrains Mono', monospace; font-size:11px; color:${badgeColor}; font-weight:600;">
+                            ${disc} [${passed ? 'PASS' : 'FAIL'}]
                         </span>
                     `;
                     checksContainer.appendChild(row);
@@ -596,14 +605,15 @@ export async function openAuditLedgerModal(jobId = null) {
                 showToast('Cryptographic certificate copied to clipboard!', 'success');
             };
         }
-    } catch {
-        const lastRes = appState.getState().lastValuationResult || window._lastValuationResult;
-        if (lastRes && lastRes.merkle_root_sha256) {
-            if (merkleEl) merkleEl.textContent = lastRes.merkle_root_sha256;
-            if (stage1El) stage1El.textContent = 'Derived from raw statement ingest';
-            if (stage3El) stage3El.textContent = 'Verified against 3-statement circularity';
+    } catch (err) {
+        if (merkleEl) merkleEl.textContent = 'Verification unavailable';
+        if (checksContainer) {
+            checksContainer.replaceChildren();
+            const errRow = document.createElement('div');
+            errRow.style.cssText = 'font-size:12px; color:#ef4444; padding:8px 10px;';
+            errRow.textContent = `Could not verify cryptographic audit ledger: ${err.message || 'request failed'}`;
+            checksContainer.appendChild(errRow);
         }
-        renderDefaultChecks();
     }
 }
 
@@ -1003,34 +1013,29 @@ export async function simulateAlphaFix() {
     }
     try {
         const jobId = appState.getState().currentJobId || window._currentJobId || data.job_id;
-        let simData = null;
-        if (jobId) {
-            try {
-                simData = await apiRequest('/api/v1/diagnostics/what-if', {
-                    method: 'POST',
-                    headers: csrfHeaders({ 'Content-Type': 'application/json' }),
-                    body: JSON.stringify({
-                        job_id: jobId,
-                        target_dso_days: 35.0,
-                        target_dio_days: 25.0,
-                        target_dpo_days: 60.0,
-                        ebitda_margin_uplift_bps: 250.0,
-                        debt_paydown_amount: 25.0
-                    })
-                });
-            } catch (e) {
-                console.warn('Live what-if solve fallback:', e);
-            }
+        if (!jobId) {
+            throw new Error('Run a live or uploaded valuation first so a job ID is available for deterministic what-if solving.');
         }
+        const simData = await apiRequest('/api/v1/diagnostics/what-if', {
+            method: 'POST',
+            headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+                job_id: jobId,
+                target_dso_days: 35.0,
+                target_dio_days: 25.0,
+                target_dpo_days: 60.0,
+                ebitda_margin_uplift_bps: 250.0,
+                debt_paydown_amount: 25.0
+            })
+        });
 
-        const fairP = Number(data.company.fair_value_per_share || 0);
         const curr = data.company.currency === 'INR' ? '₹' : '$';
-        const baseP = simData ? simData.baseline.implied_share_price : fairP;
-        const simP = simData ? simData.simulated.implied_share_price : (fairP * 1.185);
-        const deltaP = simData ? simData.deltas.delta_implied_share_price : (simP - baseP);
-        const alphaPct = simData ? simData.deltas.alpha_upside_pct : 18.5;
-        const deltaEV = simData ? simData.deltas.delta_enterprise_value : ((data.company.enterprise_value || 1000) * 0.15);
-        const deltaFCFF = simData ? simData.deltas.delta_5yr_cumulative_fcff : (deltaEV * 0.65);
+        const baseP = Number(simData.baseline.implied_share_price);
+        const simP = Number(simData.simulated.implied_share_price);
+        const deltaP = Number(simData.deltas.delta_implied_share_price);
+        const alphaPct = Number(simData.deltas.alpha_upside_pct);
+        const deltaEV = Number(simData.deltas.delta_enterprise_value);
+        const deltaFCFF = Number(simData.deltas.delta_5yr_cumulative_fcff);
 
         alert(
             `⚡ C-SUITE +ALPHA WHAT-IF SIMULATION RESULTS\n` +
@@ -1079,9 +1084,10 @@ export async function refreshJobHistory() {
                 link.setAttribute('rel', 'noopener');
                 row.appendChild(link);
             }
-            if (job.id && job.status === 'succeeded') {
+            const histJobId = job.job_id || job.id;
+            if (histJobId && job.status === 'succeeded') {
                 const auditLink = document.createElement('a');
-                auditLink.href = `/api/v1/audit/verify/${job.id}`;
+                auditLink.href = `/api/v1/audit/verify/${histJobId}`;
                 auditLink.textContent = 'Verify SHA-256';
                 auditLink.target = '_blank';
                 auditLink.setAttribute('rel', 'noopener');

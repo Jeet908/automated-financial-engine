@@ -103,3 +103,16 @@ def test_gtm_dispatch_respects_kill_switch_and_suppression(tmp_path: Path, monke
     assert res_sup["sent"] == 0
     assert res_sup["skipped"] == 1
     assert len(sent) == 0
+
+
+def test_gtm_dispatch_aborts_when_smtp_not_configured(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("src.portal.mailer.email_delivery_configured", lambda: False)
+    monkeypatch.delenv("GTM_KILL_SWITCH", raising=False)
+
+    res = DispatchAgent(sent_log_path=tmp_path / "sent_unconfigured.json").dispatch(
+        [{"firm_id": "f1", "to_email": "a@example.com", "subject": "s", "body": "b"}],
+        dry_run=False,
+    )
+    assert res["sent"] == 0
+    assert res["aborted_reason"] == "smtp_not_configured"
+

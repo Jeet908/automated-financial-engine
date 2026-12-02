@@ -97,7 +97,7 @@ def purge_expired_job_workspaces(retention_hours: int | None = None) -> dict[str
                 except OSError:
                     continue
             if latest_mtime < cutoff:
-                shutil.rmtree(job_dir, ignore_errors=True)
+                shutil.rmtree(job_dir)
                 purged_workspaces += 1
                 purged_bytes += total_size
         except OSError as exc:
@@ -593,8 +593,10 @@ def verify_audit_ledger_by_job(
         )
 
     manifest = json.loads(entry.lineage_manifest_json or "{}")
+    inv_status = manifest.get("invariant_status")
+    is_verified = bool(isinstance(inv_status, dict) and inv_status.get("all_passed") is True)
     return {
-        "verified": True,
+        "verified": is_verified,
         "job_id": entry.job_id,
         "tenant_id": entry.tenant_id,
         "merkle_root_sha256": entry.merkle_root_sha256,
@@ -604,14 +606,18 @@ def verify_audit_ledger_by_job(
             "stage_3_model_solve_sha256": entry.stage_3_model_solve_sha256,
             "stage_4_merkle_root_sha256": entry.merkle_root_sha256,
         },
-        "invariant_status": manifest.get("invariant_status", {
-            "all_passed": True,
-            "overall_status": "PASSED",
-            "max_discrepancy": 0.0,
-        }),
+        "invariant_status": inv_status if isinstance(inv_status, dict) else {
+            "all_passed": False,
+            "overall_status": "UNVERIFIED",
+            "max_discrepancy": None,
+        },
         "lineage_nodes_count": len(manifest.get("lineage_nodes", [])),
         "created_at": entry.created_at.isoformat() if entry.created_at else None,
-        "attestation": "Cryptographically verified against tamper-evident SHA-256 Merkle ledger",
+        "attestation": (
+            "Cryptographically verified against tamper-evident SHA-256 Merkle ledger"
+            if is_verified
+            else "Audit record found but invariant attestation failed or is incomplete"
+        ),
     }
 
 
@@ -636,8 +642,10 @@ def verify_audit_ledger_by_hash(
         }
 
     manifest = json.loads(entry.lineage_manifest_json or "{}")
+    inv_status = manifest.get("invariant_status")
+    is_verified = bool(isinstance(inv_status, dict) and inv_status.get("all_passed") is True)
     return {
-        "verified": True,
+        "verified": is_verified,
         "match_type": "merkle_root" if entry.merkle_root_sha256.lower() == target_hash else "raw_input",
         "job_id": entry.job_id,
         "merkle_root_sha256": entry.merkle_root_sha256,
@@ -647,6 +655,6 @@ def verify_audit_ledger_by_hash(
             "stage_3": entry.stage_3_model_solve_sha256,
             "stage_4": entry.merkle_root_sha256,
         },
-        "invariant_status": manifest.get("invariant_status", {}),
+        "invariant_status": inv_status if isinstance(inv_status, dict) else {},
         "created_at": entry.created_at.isoformat() if entry.created_at else None,
     }

@@ -184,10 +184,12 @@ class DispatchAgent:
 
     def _save_sent_ids(self, sent_ids: set[str]) -> None:
         self.sent_log_path.parent.mkdir(parents=True, exist_ok=True)
-        self.sent_log_path.write_text(
+        tmp_path = self.sent_log_path.with_suffix(".tmp")
+        tmp_path.write_text(
             json.dumps({"sent_firm_ids": sorted(sent_ids), "updated_at": datetime.now(timezone.utc).isoformat()}, indent=2),
             encoding="utf-8",
         )
+        os.replace(tmp_path, self.sent_log_path)
 
     def dispatch(
         self,
@@ -212,6 +214,16 @@ class DispatchAgent:
         sent_ids = self._load_sent_ids()
         suppressed = {e.strip().lower() for e in (suppressed_emails or set()) if e}
         smtp_ready = email_delivery_configured()
+        if not dry_run and not smtp_ready:
+            return {
+                "smtp_configured": False,
+                "dry_run": True,
+                "total_messages": len(messages),
+                "sent": 0,
+                "dry_run_queued": 0,
+                "skipped": len(messages),
+                "aborted_reason": "smtp_not_configured",
+            }
         sent_count = 0
         skipped_count = 0
         dry_run_count = 0

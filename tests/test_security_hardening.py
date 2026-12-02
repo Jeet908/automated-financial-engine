@@ -92,3 +92,46 @@ def test_api_key_create_rejects_arbitrary_scopes():
 
     assert "admin:all" not in ALLOWED_API_SCOPES
     assert {"model:read", "model:write", "diagnostics:read", "audit:read"} == ALLOWED_API_SCOPES
+
+
+def test_audit_verify_fails_closed_when_invariants_failed():
+    import hashlib
+    import json
+    import uuid
+
+    from src.portal import database
+    from src.portal.database import AuditLedgerEntry, Job, User, init_database
+
+    init_database()
+    client = TestClient(app)
+
+    job_id = f"job-failclosed-{uuid.uuid4()}"
+    tenant_id = f"tenant-failclosed-{uuid.uuid4()}"
+    user_id = f"user-{uuid.uuid4()}"
+    merkle_root = hashlib.sha256(f"root_{uuid.uuid4()}".encode()).hexdigest()
+
+    with database.SessionLocal() as session:
+        session.add(User(id=user_id, email=f"fc_{uuid.uuid4()}@firm.com", org_id=tenant_id))
+        session.flush()
+        session.add(Job(id=job_id, tenant_id=tenant_id, user_id=user_id, kind="valuation", workspace_path="/tmp"))
+        session.flush()
+        session.add(
+            AuditLedgerEntry(
+                job_id=job_id,
+                tenant_id=tenant_id,
+                merkle_root_sha256=merkle_root,
+                stage_1_raw_input_sha256="1" * 64,
+                stage_2_coa_mapping_sha256="2" * 64,
+                stage_3_model_solve_sha256="3" * 64,
+                lineage_manifest_json=json.dumps({
+                    "lineage_nodes": [],
+                    "invariant_status": {"all_passed": False, "overall_status": "FAILED", "max_discrepancy": 12.5},
+                }),
+            )
+        )
+        session.commit()
+
+    resp = client.get(f"/api/v1/audit/verify/{job_id}")
+    assert resp.status_code == 200
+    assert resp.json()["verified"] is False
+
