@@ -313,12 +313,13 @@ def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
 
     # 3. SAML ACS assertion processing
     # Create valid SAML Response XML payload with ds:Signature
+    resp_id_1 = f"s2{uuid.uuid4().hex}"
     dummy_sig = base64.b64encode(b"x" * 128).decode("utf-8")
     saml_response_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
     xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
     xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
-    ID="s2{uuid.uuid4().hex}"
+    ID="{resp_id_1}"
     Version="2.0"
     IssueInstant="2026-11-19T20:00:00Z">
     <samlp:Status>
@@ -357,8 +358,10 @@ def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
         assert sub.plan_key == "free_trial"
         assert sub.status == "trialing"
 
-    # 4. Domain Whitelist Rejection
-    unauth_xml = saml_response_xml.replace("vp_finance@acme.com", "attacker@evilcorp.com")
+    # 4. Domain Whitelist Rejection (must use a distinct assertion ID so replay check doesn't trigger 401)
+    unauth_xml = saml_response_xml.replace("vp_finance@acme.com", "attacker@evilcorp.com").replace(
+        resp_id_1, f"s2{uuid.uuid4().hex}"
+    )
     encoded_unauth = base64.b64encode(unauth_xml.encode("utf-8")).decode("utf-8")
     unauth_resp = client.post(
         f"/api/v1/auth/saml/{org_slug}/acs",
