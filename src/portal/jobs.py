@@ -448,7 +448,8 @@ def download_job_file(
     # 1. Pre-signed S3/R2 URL redirect when Object Storage is configured
     s3_keys = result.get("_s3_keys") or {}
     s3_key = s3_keys.get(file_key)
-    if s3_key and object_store.is_s3_configured():
+    expected_s3_prefix = f"tenants/{tenant_id}/jobs/{job_id}/"
+    if s3_key and isinstance(s3_key, str) and s3_key.startswith(expected_s3_prefix) and object_store.is_s3_configured():
         try:
             presigned_url = object_store.generate_presigned_url(
                 s3_key=s3_key,
@@ -486,7 +487,7 @@ def download_job_file(
     }
     if file_key == "dashboard_html":
         headers["Content-Security-Policy"] = (
-            "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; "
             "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; "
             "img-src data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'"
         )

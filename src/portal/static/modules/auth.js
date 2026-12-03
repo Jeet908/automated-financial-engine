@@ -71,10 +71,10 @@ export function setAccess(account) {
     const isGuest = Boolean(user && (user.email.startsWith('guest_') || user.is_guest));
     const displayName = user ? (isGuest ? 'Executive Guest' : user.email) : '';
 
-    if (guestView) guestView.hidden = Boolean(user);
+    if (guestView) guestView.hidden = Boolean(user && !isGuest);
     if (accountView) accountView.hidden = !user;
-    if (navAuth) navAuth.hidden = Boolean(user);
-    if (navTrial) navTrial.hidden = Boolean(user);
+    if (navAuth) navAuth.hidden = Boolean(user && !isGuest);
+    if (navTrial) navTrial.hidden = Boolean(user && !isGuest);
     if (navLabel) {
         navLabel.hidden = !user;
         navLabel.textContent = displayName;
@@ -94,13 +94,35 @@ export function setAccess(account) {
         }
         const subscription = account.subscription;
         if (subNote) {
-            subNote.textContent =
-                subscription && subscription.cancel_at_period_end
-                    ? `Renewal cancelled. Access remains active until ${subscription.current_period_end || 'the billing period ends'}.`
-                    : (plan.key === 'free' ? 'Upgrade any time; manage your subscription here.' : 'Your subscription is active.');
+            if (subscription && subscription.status === 'past_due') {
+                subNote.textContent = 'Payment past due. Update your billing method to keep uninterrupted access.';
+            } else if (subscription && subscription.status === 'halted') {
+                subNote.textContent = 'Subscription halted due to failed renewal. Update payment details to reactivate.';
+            } else if (subscription && subscription.cancel_at_period_end) {
+                const endLabel = subscription.current_period_end
+                    ? new Date(subscription.current_period_end).toLocaleDateString()
+                    : 'the billing period ends';
+                subNote.textContent = `Renewal cancelled. Access remains active until ${endLabel}.`;
+            } else if (subscription && subscription.status === 'trialing') {
+                const endLabel = subscription.current_period_end
+                    ? ` until ${new Date(subscription.current_period_end).toLocaleDateString()}`
+                    : '';
+                subNote.textContent = `14-day executive trial active${endLabel}.`;
+            } else {
+                subNote.textContent = plan.key === 'free'
+                    ? 'Upgrade any time; manage your subscription here.'
+                    : 'Your subscription is active.';
+            }
         }
         if (cancelBtn) {
-            cancelBtn.hidden = !(subscription && ['active', 'trialing', 'authenticated'].includes(subscription.status) && !subscription.cancel_at_period_end);
+            const canCancel = Boolean(
+                subscription &&
+                ['active', 'trialing', 'authenticated'].includes(subscription.status) &&
+                !subscription.cancel_at_period_end &&
+                subscription.provider &&
+                subscription.provider !== 'trial'
+            );
+            cancelBtn.hidden = !canCancel;
         }
         if (typeof window._refreshJobHistory === 'function') {
             window._refreshJobHistory();
@@ -319,6 +341,22 @@ export async function handleAccountLinks() {
     const params = new URLSearchParams(window.location.search);
     const verificationToken = params.get('verify_email');
     const incomingResetToken = params.get('reset_password');
+    const checkoutState = params.get('checkout');
+    const portalState = params.get('portal');
+
+    if (checkoutState === 'success') {
+        history.replaceState(null, '', window.location.pathname);
+        showToast('Payment confirmed! Syncing your subscription tier...', 'success');
+        await refreshAccount();
+        if (typeof window._renderPlans === 'function') window._renderPlans();
+    } else if (checkoutState === 'cancel') {
+        history.replaceState(null, '', window.location.pathname);
+        showToast('Checkout was cancelled. No charges were made.', 'info');
+    } else if (portalState) {
+        history.replaceState(null, '', window.location.pathname);
+        showToast('Returned from billing portal.', 'info');
+        await refreshAccount();
+    }
 
     if (verificationToken) {
         history.replaceState(null, '', window.location.pathname);

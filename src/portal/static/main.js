@@ -53,6 +53,12 @@ function wireInteractiveElements() {
     if (navPricing) {
         navPricing.addEventListener('click', (e) => {
             e.preventDefault();
+            const wrapper = document.getElementById('enterprise-infrastructure-wrapper');
+            if (wrapper && wrapper.classList.contains('hidden-enterprise-suite')) {
+                wrapper.classList.remove('hidden-enterprise-suite');
+                const toggleBtn = document.getElementById('toggle-enterprise-suite');
+                if (toggleBtn) toggleBtn.textContent = 'Hide Infrastructure & Pricing Suite';
+            }
             const pricingSec = document.getElementById('pricing');
             if (pricingSec) {
                 pricingSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -546,16 +552,26 @@ async function bootstrap() {
         console.error('[MarketLens Portal] Default state error:', err);
     }
 
-    // 3. Parallel fetch core portal features and session
+    // 3. Parallel fetch core portal features and session, then auth-only panels
     try {
         await Promise.all([
             refreshFeatures(),
             refreshPlans(),
             refreshAccount(),
-            refreshERPProviders(),
-            refreshApiKeys(),
             handleAccountLinks()
         ]);
+        const { currentAccount } = appState.getState();
+        const isAuthedUser = Boolean(
+            currentAccount && currentAccount.user &&
+            !currentAccount.user.is_guest &&
+            !(currentAccount.user.email || '').startsWith('guest_')
+        );
+        if (isAuthedUser) {
+            await Promise.all([
+                refreshERPProviders(),
+                refreshApiKeys()
+            ]);
+        }
     } catch (err) {
         console.error('[MarketLens Portal] Bootstrap initialization notice:', err);
     }

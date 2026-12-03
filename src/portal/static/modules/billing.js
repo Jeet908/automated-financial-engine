@@ -88,13 +88,20 @@ export async function autoResolveRegionalCurrency() {
 }
 
 export function openUpgradeModal(requiredPlan = 'pro') {
-    const plansSec = document.querySelector('.plans-card') || document.getElementById('plans-heading');
+    const wrapper = document.getElementById('enterprise-infrastructure-wrapper');
+    if (wrapper && wrapper.classList.contains('hidden-enterprise-suite')) {
+        wrapper.classList.remove('hidden-enterprise-suite');
+        const toggleBtn = document.getElementById('toggle-enterprise-suite');
+        if (toggleBtn) toggleBtn.textContent = 'Hide Infrastructure & Pricing Suite';
+    }
+    const plansSec = document.querySelector('.plans-card') || document.getElementById('pricing') || document.getElementById('plans-heading');
     if (plansSec) {
         plansSec.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        plansSec.style.outline = '2px solid var(--accent-odd)';
-        setTimeout(() => { plansSec.style.outline = ''; }, 3000);
+        const targetCard = document.querySelector(`.plan-card[data-plan-key="${requiredPlan}"]`) || plansSec;
+        targetCard.style.outline = '2px solid var(--accent-odd)';
+        setTimeout(() => { targetCard.style.outline = ''; }, 3500);
     }
-    showToast(`This feature requires a ${requiredPlan.toUpperCase()} subscription. Please choose a plan below.`, 'error');
+    showToast(`This feature requires a ${String(requiredPlan).toUpperCase()} subscription. Please choose a plan below.`, 'error');
 }
 
 // Global hook for apiRequest 403 fallback
@@ -308,7 +315,12 @@ window._renderPlans = renderPlans;
 
 export async function startCheckout(planKey) {
     const { currentAccount } = appState.getState();
-    if (!currentAccount) {
+    const isGuest = Boolean(
+        currentAccount && currentAccount.user &&
+        (currentAccount.user.is_guest || (currentAccount.user.email || '').startsWith('guest_'))
+    );
+    if (!currentAccount || isGuest) {
+        showToast('Create a free account or sign in to activate your subscription.', 'info');
         showAuthPanel('register');
         return;
     }
@@ -338,6 +350,7 @@ export async function startCheckout(planKey) {
                 window.location.href = data.checkout_url;
                 return;
             }
+            throw new Error('Stripe checkout did not return a redirect URL.');
         }
 
         // Indian rail: Razorpay Subscriptions for INR
@@ -742,15 +755,24 @@ export async function refreshApiKeys() {
             const row = document.createElement('div');
             row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:0.6rem 0.75rem; background:var(--bg-surface); border:1px solid var(--border-hairline); border-radius:6px; flex-wrap:wrap; gap:8px;';
 
+            const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[c]);
+            const safeName = esc(k.name);
+            const safePrefix = esc(k.key_prefix);
+            const safeStatus = esc(k.status);
+            const safeScopes = Array.isArray(k.scopes) ? k.scopes.map(esc).join(', ') : '';
+            const safeRate = esc(k.rate_limit_per_min);
+
             row.innerHTML = `
                 <div>
                     <div style="display:flex; align-items:center; gap:0.5rem;">
-                        <strong style="color:var(--text-primary); font-size:0.85rem;">${k.name}</strong>
-                        <code style="font-family:'JetBrains Mono', monospace; font-size:0.75rem; background:rgba(255,255,255,0.06); padding:0.1rem 0.35rem; border-radius:4px; color:var(--text-secondary);">${k.key_prefix}••••••••</code>
-                        <span style="font-size:0.68rem; font-weight:700; text-transform:uppercase; padding:0.1rem 0.4rem; border-radius:4px; background:${k.status === 'active' ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'}; color:${k.status === 'active' ? 'var(--status-pass)' : '#ef4444'};">${k.status}</span>
+                        <strong style="color:var(--text-primary); font-size:0.85rem;">${safeName}</strong>
+                        <code style="font-family:'JetBrains Mono', monospace; font-size:0.75rem; background:rgba(255,255,255,0.06); padding:0.1rem 0.35rem; border-radius:4px; color:var(--text-secondary);">${safePrefix}••••••••</code>
+                        <span style="font-size:0.68rem; font-weight:700; text-transform:uppercase; padding:0.1rem 0.4rem; border-radius:4px; background:${k.status === 'active' ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'}; color:${k.status === 'active' ? 'var(--status-pass)' : '#ef4444'};">${safeStatus}</span>
                     </div>
                     <div style="font-size:0.72rem; color:var(--text-dim); margin-top:0.25rem;">
-                        Scopes: ${k.scopes.join(', ')} · Rate: ${k.rate_limit_per_min} req/min · Created: ${new Date(k.created_at).toLocaleDateString()}
+                        Scopes: ${safeScopes} · Rate: ${safeRate} req/min · Created: ${new Date(k.created_at).toLocaleDateString()}
                     </div>
                 </div>
             `;
@@ -941,17 +963,26 @@ export async function submitEnterpriseQuote(e) {
         });
 
         if (resultBox) {
+            const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[c]);
+            const safeQuoteId = esc(quote.quote_id);
+            const safeCompany = esc(quote.company_name);
+            const safeEmail = esc(quote.contact_email);
+            const safeSeats = esc(quote.seats);
+            const safeErp = esc(quote.erp_system);
+
             resultBox.style.display = 'block';
             if (isEnterprise) {
                 resultBox.innerHTML = `
                     <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.3); border-radius:8px; padding:var(--space-3); margin-top:var(--space-3);">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                            <span style="font-weight:700; color:var(--status-pass); font-size:var(--font-xs);">${quote.quote_id} · OFFICIAL PRO-FORMA INVOICE</span>
+                            <span style="font-weight:700; color:var(--status-pass); font-size:var(--font-xs);">${safeQuoteId} · OFFICIAL PRO-FORMA INVOICE</span>
                             <span style="font-family:'JetBrains Mono', monospace; font-size:var(--font-xs); color:var(--text-primary); font-weight:700;">$45,000 / yr</span>
                         </div>
                         <div style="font-size:var(--font-xs); color:var(--text-secondary); line-height:1.5; margin-bottom:8px;">
-                            Prepared for: <strong style="color:var(--text-primary);">${quote.company_name}</strong> (${quote.contact_email})<br>
-                            Scope: ${quote.seats} Seats · ${quote.erp_system} Sync · Net-30 Corporate Invoicing &amp; Dedicated VPC
+                            Prepared for: <strong style="color:var(--text-primary);">${safeCompany}</strong> (${safeEmail})<br>
+                            Scope: ${safeSeats} Seats · ${safeErp} Sync · Net-30 Corporate Invoicing &amp; Dedicated VPC
                         </div>
                         <button type="button" class="secondary-button" id="btn-copy-quote-cert" style="width:100%; justify-content:center; font-size:var(--font-xs);">
                             Copy Formal Pro-Forma Invoice &amp; Wiring Instructions
@@ -962,12 +993,12 @@ export async function submitEnterpriseQuote(e) {
                 resultBox.innerHTML = `
                     <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.3); border-radius:8px; padding:var(--space-3); margin-top:var(--space-3);">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                            <span style="font-weight:700; color:var(--status-pass); font-size:var(--font-xs);">${quote.quote_id} · 14-DAY PILOT PASS APPROVED</span>
+                            <span style="font-weight:700; color:var(--status-pass); font-size:var(--font-xs);">${safeQuoteId} · 14-DAY PILOT PASS APPROVED</span>
                             <span style="font-family:'JetBrains Mono', monospace; font-size:var(--font-xs); color:var(--text-primary); font-weight:700;">Zero Commitment · Full Quota</span>
                         </div>
                         <div style="font-size:var(--font-xs); color:var(--text-secondary); line-height:1.5; margin-bottom:8px;">
-                            Partner: <strong style="color:var(--text-primary);">${quote.company_name}</strong> (${quote.contact_email})<br>
-                            Scope: 14-Day Full PE Runway · ${quote.seats} Deal Team Seats · Dedicated Quant Slack Bridge
+                            Partner: <strong style="color:var(--text-primary);">${safeCompany}</strong> (${safeEmail})<br>
+                            Scope: 14-Day Full PE Runway · ${safeSeats} Deal Team Seats · Dedicated Quant Slack Bridge
                         </div>
                         <button type="button" class="secondary-button" id="btn-copy-quote-cert" style="width:100%; justify-content:center; font-size:var(--font-xs);">
                             Copy Formal Pilot Pass &amp; Dedicated Slack Bridge Access
@@ -995,8 +1026,6 @@ export async function submitEnterpriseQuote(e) {
 }
 
 export function initBilling() {
-    autoResolveRegionalCurrency();
-
     const refreshErpBtn = document.getElementById('btn-refresh-erp');
     if (refreshErpBtn) refreshErpBtn.addEventListener('click', refreshERPProviders);
 
@@ -1024,7 +1053,7 @@ export function initBilling() {
 
     // Enterprise Sovereign Concierge Modal triggers
     const openConciergeBtn = document.getElementById('btn-open-concierge');
-    if (openConciergeBtn) openConciergeBtn.addEventListener('click', openEnterpriseConciergeModal);
+    if (openConciergeBtn) openConciergeBtn.addEventListener('click', () => openEnterpriseConciergeModal('fund'));
 
     const closeConciergeBtn = document.getElementById('ent-concierge-close');
     if (closeConciergeBtn) closeConciergeBtn.addEventListener('click', closeEnterpriseConciergeModal);

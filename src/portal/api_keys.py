@@ -150,14 +150,15 @@ def get_usage(
     """
     summary = get_tenant_api_usage_summary(db, auth.tenant_id)
     acct = account_summary(db, auth.user)
+    plan_info = acct.get("plan") if isinstance(acct.get("plan"), dict) else {}
 
-    plan_limit = acct.get("monthly_valuations", 100)
+    plan_limit = int(plan_info.get("monthly_valuations", 1))
     used_units = summary.get("total_billable_units", 0)
     remaining = max(0, plan_limit - used_units)
 
     return {
         "tenant_id": auth.tenant_id,
-        "plan_key": acct.get("plan_key", "pro"),
+        "plan_key": str(plan_info.get("key", "free")),
         "plan_limit": plan_limit,
         "total_billable_units": used_units,
         "remaining_quota": remaining,

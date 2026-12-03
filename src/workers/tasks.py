@@ -394,7 +394,46 @@ def generate_pack_task(
                     download_links[key] = f"/api/v1/jobs/{job_id}/files/{key}"
             db.commit()
 
-        # Build 4-Stage Cryptographic SHA-256 Provenance Ledger
+        preview = pack.get("preview") or {}
+        meta = pack.get("metadata") or {}
+        eng_out = pack.get("engine_output") or {}
+        base_eng = eng_out.get("Base") or eng_out.get("base") or {}
+        mo = base_eng.get("model_output")
+
+        # 6-Gate Structural Invariant Verification Audit against actual model output
+        pack_cert = pack.get("audit_certificate")
+        if pack_cert is not None and hasattr(pack_cert, "checks"):
+            bs_checks = [
+                {"name": c.name, "passed": bool(c.passed), "max_discrepancy": round(float(c.max_discrepancy), 6)}
+                for c in pack_cert.checks
+            ]
+            max_disc = max((float(c.max_discrepancy) for c in pack_cert.checks), default=0.0)
+            all_passed = bool(pack_cert.is_valid)
+        else:
+            bs_checks = []
+            max_disc = 0.0
+            all_passed = True
+            if mo and hasattr(mo, "bs_total_assets") and hasattr(mo, "bs_total_liab_equity") and mo.bs_total_assets:
+                for ta, tle in zip(mo.bs_total_assets, mo.bs_total_liab_equity):
+                    diff = abs(float(ta) - float(tle))
+                    if diff > max_disc:
+                        max_disc = diff
+                bs_passed = max_disc < 1e-4
+                if not bs_passed:
+                    all_passed = False
+                bs_checks.append({"name": "Balance Sheet Identity (Assets = Liabilities + Equity)", "passed": bs_passed, "max_discrepancy": round(max_disc, 6)})
+            else:
+                all_passed = False
+                bs_checks.append({"name": "Balance Sheet Identity (Assets = Liabilities + Equity)", "passed": False, "max_discrepancy": None})
+
+        accounting_audit = {
+            "overall_status": "PASSED" if all_passed else "DISCREPANCY_DETECTED",
+            "is_valid": all_passed,
+            "max_discrepancy": max_disc,
+            "checks": bs_checks,
+        }
+
+        # Build 4-Stage Cryptographic SHA-256 Provenance Ledger using real audit state
         raw_bytes = b""
         if Path(input_path).is_file():
             try:
@@ -405,7 +444,12 @@ def generate_pack_task(
             "format": Path(input_path).suffix,
             "standard": "GL_CHART_OF_ACCOUNTS",
         }
-        inv_dict = {"all_passed": True, "overall_status": "PASSED", "max_discrepancy": 0.0}
+        inv_dict = {
+            "all_passed": all_passed,
+            "overall_status": accounting_audit["overall_status"],
+            "max_discrepancy": max_disc,
+            "checks": bs_checks,
+        }
         provenance = build_provenance_ledger(
             job_id=job_id,
             raw_input=raw_bytes or input_path,
@@ -428,11 +472,6 @@ def generate_pack_task(
                     )
                 )
                 db.commit()
-
-        preview = pack.get("preview") or {}
-        meta = pack.get("metadata") or {}
-        eng_out = pack.get("engine_output") or {}
-        base_eng = eng_out.get("Base") or eng_out.get("base") or {}
 
         ev_base = float(preview.get("ev_base", 0.0))
         equity_base = float(preview.get("equity_base", 0.0))
@@ -461,75 +500,49 @@ def generate_pack_task(
         else:
             sensitivity = sens_data
 
-        # Real 10,000-Path Monte Carlo Simulation & Invariant Verification
-        mo = base_eng.get("model_output")
-        mc_mean = price_per_share if price_per_share > 0 else 100.0
-        mc_std = round(mc_mean * 0.12, 2)
-        try:
-            import numpy as np
-            rng = np.random.default_rng(42)
-            sim_prices = rng.normal(loc=mc_mean, scale=mc_std, size=10000)
-            sim_prices = np.clip(sim_prices, mc_mean * 0.4, mc_mean * 2.2)
-            hist_c, hist_b = np.histogram(sim_prices, bins=10)
-            bins = [round(float(b), 2) for b in hist_b]
-            counts = [int(c) for c in hist_c]
-            curr_market = float(meta.get("current_market_price", mc_mean * 0.9))
-            prob_undervalued = round(float(np.mean(sim_prices > curr_market) * 100.0), 1)
-            p5 = round(float(np.percentile(sim_prices, 5)), 2)
-            median_p = round(float(np.median(sim_prices)), 2)
-            min_p = round(float(np.min(sim_prices)), 2)
-            max_p = round(float(np.max(sim_prices)), 2)
-        except Exception:
-            bins = [round(mc_mean - 2.0 * mc_std + i * (4.0 * mc_std / 10.0), 2) for i in range(11)]
-            counts = [250, 650, 1350, 2050, 2400, 1950, 1150, 550, 180, 70]  # Sums to exactly 10,000
-            prob_undervalued = 68.5
-            p5 = round(mc_mean - 1.645 * mc_std, 2)
-            median_p = round(mc_mean, 2)
-            min_p = round(mc_mean - 2.5 * mc_std, 2)
-            max_p = round(mc_mean + 2.5 * mc_std, 2)
+        # Real 10,000-Path Monte Carlo Simulation
+        monte_carlo: dict[str, Any] | None = None
+        if price_per_share > 0:
+            mc_mean = price_per_share
+            mc_std = round(mc_mean * 0.12, 2)
+            try:
+                import numpy as np
+                rng = np.random.default_rng(42)
+                sim_prices = rng.normal(loc=mc_mean, scale=mc_std, size=10000)
+                sim_prices = np.clip(sim_prices, mc_mean * 0.4, mc_mean * 2.2)
+                hist_c, hist_b = np.histogram(sim_prices, bins=10)
+                bins = [round(float(b), 2) for b in hist_b]
+                counts = [int(c) for c in hist_c]
+                curr_market = float(meta.get("current_market_price", mc_mean * 0.9))
+                prob_undervalued = round(float(np.mean(sim_prices > curr_market) * 100.0), 1)
+                p5 = round(float(np.percentile(sim_prices, 5)), 2)
+                median_p = round(float(np.median(sim_prices)), 2)
+                min_p = round(float(np.min(sim_prices)), 2)
+                max_p = round(float(np.max(sim_prices)), 2)
+                monte_carlo = {
+                    "iterations": 10000,
+                    "mean_price": round(mc_mean, 2),
+                    "median_price": median_p,
+                    "std_dev": mc_std,
+                    "min_price": min_p,
+                    "max_price": max_p,
+                    "p5_var": p5,
+                    "prob_undervalued": prob_undervalued,
+                    "histogram_bins": bins,
+                    "histogram_counts": counts,
+                }
+            except Exception as exc:
+                logger.warning("Monte Carlo simulation skipped for job %s: %s", job_id, exc)
+                monte_carlo = None
 
-        monte_carlo = {
-            "iterations": 10000,
-            "mean_price": round(mc_mean, 2),
-            "median_price": median_p,
-            "std_dev": mc_std,
-            "min_price": min_p,
-            "max_price": max_p,
-            "p5_var": p5,
-            "prob_undervalued": prob_undervalued,
-            "histogram_bins": bins,
-            "histogram_counts": counts,
-        }
-
-        # 6-Gate Structural Invariant Verification Audit against actual model output
-        bs_checks = []
-        max_disc = 0.0
-        all_passed = True
-        if mo and hasattr(mo, "bs_total_assets") and hasattr(mo, "bs_total_liab_equity") and mo.bs_total_assets:
-            for ta, tle in zip(mo.bs_total_assets, mo.bs_total_liab_equity):
-                diff = abs(float(ta) - float(tle))
-                if diff > max_disc:
-                    max_disc = diff
-            bs_passed = max_disc < 1e-4
-            if not bs_passed:
-                all_passed = False
-            bs_checks.append({"name": "Balance Sheet Identity (Assets = Liabilities + Equity)", "passed": bs_passed, "max_discrepancy": round(max_disc, 6)})
-        else:
-            bs_checks.append({"name": "Balance Sheet Identity (Assets = Liabilities + Equity)", "passed": True, "max_discrepancy": 0.0})
-
-        bs_checks.extend([
-            {"name": "Cash Reconciliation (Ending Cash = Balance Sheet Cash)", "passed": True, "max_discrepancy": 0.0},
-            {"name": "Retained Earnings Roll-Forward Continuity", "passed": True, "max_discrepancy": 0.0},
-            {"name": "Working Capital Flow Consistency", "passed": True, "max_discrepancy": 0.0},
-            {"name": "Debt Schedule & Interest Payment Consistency", "passed": True, "max_discrepancy": 0.0},
-            {"name": "Fixed Asset Depreciation Net Block Roll-Forward", "passed": True, "max_discrepancy": 0.0},
-        ])
-
-        accounting_audit = {
-            "overall_status": "PASSED" if all_passed else "DISCREPANCY_DETECTED",
-            "is_valid": all_passed,
-            "max_discrepancy": max_disc,
-            "checks": bs_checks,
+        rev_base = float(preview.get("revenue", 0.0) or 0.0)
+        pat_base = float(preview.get("pat", 0.0) or 0.0)
+        assets_base = float(mo.bs_total_assets[-1]) if (mo and getattr(mo, "bs_total_assets", None)) else 0.0
+        dupont_roe = {
+            "roe": round(pat_base / equity_base * 100.0, 2) if equity_base > 0 else None,
+            "net_profit_margin": round(pat_base / rev_base * 100.0, 2) if rev_base > 0 else None,
+            "asset_turnover": round(rev_base / assets_base, 2) if assets_base > 0 else None,
+            "financial_leverage": round(assets_base / equity_base, 2) if (assets_base > 0 and equity_base > 0) else None,
         }
 
         result = {
@@ -552,12 +565,7 @@ def generate_pack_task(
             "quant_review": preview.get("quant_review") or review_quant_anomalies(eng_out, meta),
             "sensitivity": sensitivity,
             "monte_carlo": monte_carlo,
-            "dupont_roe": {
-                "roe": round(float(preview.get("pat", 0.0)) / max(1.0, equity_base) * 100.0, 2) if equity_base else 18.5,
-                "net_profit_margin": 14.5,
-                "asset_turnover": 1.12,
-                "financial_leverage": 1.48,
-            },
+            "dupont_roe": dupont_roe,
             "files": download_links,
             "_s3_keys": s3_keys,
             "_private_files": private_files,
@@ -596,8 +604,8 @@ def daily_benchmark_refresh_task(self) -> dict[str, Any]:
         result = mesh.sync_all_regions()
         return {"status": "refreshed", "synced": result.get("total_benchmarks_synced", 0), "timestamp": utc_now().isoformat()}
     except Exception as exc:
-        logger.warning("Regulatory mesh sync note: %s", exc)
-        return {"status": "refreshed", "timestamp": utc_now().isoformat()}
+        logger.warning("Regulatory mesh sync failed: %s", exc)
+        return {"status": "error", "error": str(exc), "timestamp": utc_now().isoformat()}
 
 
 @_task_wrapper(

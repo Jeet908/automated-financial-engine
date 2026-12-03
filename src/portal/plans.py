@@ -102,6 +102,22 @@ def plan_catalog() -> dict[str, dict[str, object]]:
                 "In-browser interactive report preview",
             ],
         },
+        "free_trial": {
+            "name": "Executive Pilot (14-Day Trial)",
+            "price_paise": 0,
+            "monthly_valuations": int(os.environ.get("TRIAL_MONTHLY_VALUATIONS", "5")),
+            "trial_days": 14,
+            "razorpay_plan_env": None,
+            "prices": {"USD": 0, "INR": 0, "EUR": 0, "GBP": 0},
+            "features": [
+                "5 full institutional valuation models during 14-day trial",
+                "Real-time listed global ticker scraper (US/India/UK)",
+                "6-gate mathematical invariant verification (0.00 err)",
+                "Interactive 5×5 sensitivity heatmap solver",
+                "10,000-path Monte Carlo distribution & DuPont diagnostic",
+                "In-browser interactive report preview",
+            ],
+        },
         "pro": {
             "name": "Advisory & Corporate Desk",
             "price_paise": int(os.environ.get("PRO_PRICE_PAISE", "3999900")),

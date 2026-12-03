@@ -173,20 +173,26 @@ class DispatchAgent:
     def __init__(self, sent_log_path: Path = DEFAULT_SENT_LOG_PATH) -> None:
         self.sent_log_path = sent_log_path
 
-    def _load_sent_ids(self) -> set[str]:
+    def _load_sent_ids(self) -> tuple[set[str], set[str]]:
         if not self.sent_log_path.is_file():
-            return set()
-        try:
-            data = json.loads(self.sent_log_path.read_text(encoding="utf-8"))
-            return set(data.get("sent_firm_ids", []))
-        except Exception:
-            return set()
+            return set(), set()
+        data = json.loads(self.sent_log_path.read_text(encoding="utf-8"))
+        return set(data.get("sent_firm_ids", [])), {
+            e.strip().lower() for e in data.get("sent_emails", []) if isinstance(e, str) and e.strip()
+        }
 
-    def _save_sent_ids(self, sent_ids: set[str]) -> None:
+    def _save_sent_ids(self, sent_ids: set[str], sent_emails: Optional[set[str]] = None) -> None:
         self.sent_log_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.sent_log_path.with_suffix(".tmp")
         tmp_path.write_text(
-            json.dumps({"sent_firm_ids": sorted(sent_ids), "updated_at": datetime.now(timezone.utc).isoformat()}, indent=2),
+            json.dumps(
+                {
+                    "sent_firm_ids": sorted(sent_ids),
+                    "sent_emails": sorted(sent_emails or set()),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                indent=2,
+            ),
             encoding="utf-8",
         )
         os.replace(tmp_path, self.sent_log_path)
@@ -197,10 +203,15 @@ class DispatchAgent:
         *,
         dry_run: bool = True,
         suppressed_emails: Optional[set[str]] = None,
+        max_per_run: Optional[int] = None,
     ) -> Dict[str, Any]:
+        from email.utils import parseaddr
         from src.portal.mailer import email_delivery_configured, send_email
 
-        if not dry_run and os.environ.get("GTM_KILL_SWITCH", "").strip().lower() in ("1", "true", "yes"):
+        def _kill_switch_active() -> bool:
+            return os.environ.get("GTM_KILL_SWITCH", "").strip().lower() in ("1", "true", "yes")
+
+        if not dry_run and _kill_switch_active():
             return {
                 "smtp_configured": email_delivery_configured(),
                 "dry_run": True,
@@ -211,7 +222,7 @@ class DispatchAgent:
                 "aborted_reason": "kill_switch_active",
             }
 
-        sent_ids = self._load_sent_ids()
+        sent_ids, sent_emails = self._load_sent_ids()
         suppressed = {e.strip().lower() for e in (suppressed_emails or set()) if e}
         smtp_ready = email_delivery_configured()
         if not dry_run and not smtp_ready:
@@ -224,24 +235,67 @@ class DispatchAgent:
                 "skipped": len(messages),
                 "aborted_reason": "smtp_not_configured",
             }
+
+        cap = max_per_run if max_per_run is not None else int(os.environ.get("GTM_MAX_EMAILS_PER_RUN", "25"))
         sent_count = 0
         skipped_count = 0
         dry_run_count = 0
+        failed_count = 0
 
         for msg in messages:
+            if not dry_run and _kill_switch_active():
+                return {
+                    "smtp_configured": smtp_ready,
+                    "dry_run": False,
+                    "total_messages": len(messages),
+                    "sent": sent_count,
+                    "dry_run_queued": dry_run_count,
+                    "skipped": skipped_count + (len(messages) - sent_count - skipped_count - failed_count),
+                    "failed": failed_count,
+                    "aborted_reason": "kill_switch_active",
+                }
+            if not dry_run and cap > 0 and sent_count >= cap:
+                return {
+                    "smtp_configured": smtp_ready,
+                    "dry_run": False,
+                    "total_messages": len(messages),
+                    "sent": sent_count,
+                    "dry_run_queued": dry_run_count,
+                    "skipped": skipped_count + (len(messages) - sent_count - skipped_count - failed_count),
+                    "failed": failed_count,
+                    "aborted_reason": "rate_limit_reached",
+                }
             fid = msg["firm_id"]
-            to_addr = (msg.get("to_email") or "").strip()
-            if fid in sent_ids or not to_addr or to_addr.lower() in suppressed:
+            raw_to = (msg.get("to_email") or "").strip()
+            _, parsed_email = parseaddr(raw_to)
+            norm_email = parsed_email.strip().lower()
+            subj = str(msg.get("subject") or "")
+            if (
+                fid in sent_ids
+                or not norm_email
+                or "@" not in norm_email
+                or "\r" in raw_to
+                or "\n" in raw_to
+                or "\r" in subj
+                or "\n" in subj
+                or norm_email in suppressed
+                or norm_email in sent_emails
+            ):
                 skipped_count += 1
                 continue
             if dry_run or not smtp_ready:
                 dry_run_count += 1
                 continue
-            send_email(to_addr, msg["subject"], msg["body"])
-            sent_ids.add(fid)
-            # Persist immediately per firm so mid-batch crashes never double-send on retry
-            self._save_sent_ids(sent_ids)
-            sent_count += 1
+            try:
+                send_email(norm_email, subj, msg["body"])
+                sent_ids.add(fid)
+                sent_emails.add(norm_email)
+                # Persist immediately per firm so mid-batch crashes never double-send on retry
+                self._save_sent_ids(sent_ids, sent_emails)
+                sent_count += 1
+            except Exception as exc:
+                logger.warning("GTM dispatch failed for %s (%s): %s", fid, norm_email, exc)
+                failed_count += 1
 
         return {
             "smtp_configured": smtp_ready,
@@ -250,6 +304,7 @@ class DispatchAgent:
             "sent": sent_count,
             "dry_run_queued": dry_run_count,
             "skipped": skipped_count,
+            "failed": failed_count,
         }
 
 

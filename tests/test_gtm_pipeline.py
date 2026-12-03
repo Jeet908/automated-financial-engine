@@ -116,3 +116,34 @@ def test_gtm_dispatch_aborts_when_smtp_not_configured(tmp_path: Path, monkeypatc
     assert res["sent"] == 0
     assert res["aborted_reason"] == "smtp_not_configured"
 
+
+def test_gtm_dispatch_respects_max_per_run_dedupes_email_and_fails_closed(tmp_path: Path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr("src.portal.mailer.email_delivery_configured", lambda: True)
+    monkeypatch.delenv("GTM_KILL_SWITCH", raising=False)
+    sent = []
+    monkeypatch.setattr("src.portal.mailer.send_email", lambda to, subj, body: sent.append(to))
+
+    log_path = tmp_path / "sent_cap.json"
+    msgs = [
+        {"firm_id": "f1", "to_email": "Partner <dup@example.com>", "subject": "Hello 1", "body": "Body 1"},
+        {"firm_id": "f2", "to_email": "DUP@example.com", "subject": "Hello 2", "body": "Body 2"},
+        {"firm_id": "f3", "to_email": "third@example.com", "subject": "Hello 3", "body": "Body 3"},
+    ]
+    res = DispatchAgent(sent_log_path=log_path).dispatch(msgs, dry_run=False, max_per_run=1)
+    assert res["sent"] == 1
+    assert res["aborted_reason"] == "rate_limit_reached"
+    assert sent == ["dup@example.com"]
+
+    # Second run skips duplicate email under f2 and sends f3
+    res2 = DispatchAgent(sent_log_path=log_path).dispatch(msgs, dry_run=False, max_per_run=5)
+    assert res2["sent"] == 1
+    assert sent == ["dup@example.com", "third@example.com"]
+
+    # Corrupt sent log must fail closed instead of re-sending
+    bad_log = tmp_path / "corrupt_sent.json"
+    bad_log.write_text("{corrupt json", encoding="utf-8")
+    with pytest.raises(Exception):
+        DispatchAgent(sent_log_path=bad_log).dispatch(msgs, dry_run=False)
+

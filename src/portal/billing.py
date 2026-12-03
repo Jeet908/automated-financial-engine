@@ -11,8 +11,9 @@ from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import Subscription, User, WebhookEvent, get_db, utc_now
@@ -50,7 +51,8 @@ class CheckoutVerification(BaseModel):
 
 
 def _is_production() -> bool:
-    return os.environ.get("APP_ENV") == "production" or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+    app_env = os.environ.get("APP_ENV", "").strip().lower()
+    return app_env in {"production", "prod"} or bool(os.environ.get("RAILWAY_ENVIRONMENT", "").strip())
 
 
 def _sandbox_allowed() -> bool:
@@ -81,11 +83,31 @@ def _public_base_url(request: Request) -> str:
 def _stripe_price_id(plan_key: str, currency: str = "usd") -> str:
     cur = currency.upper()
     pk = plan_key.upper()
-    return (
+    price_id = (
         os.environ.get(f"STRIPE_PRICE_ID_{pk}_{cur}")
         or os.environ.get(f"STRIPE_PRICE_ID_{pk}")
-        or f"price_test_{plan_key}_{currency.lower()}"
     )
+    if not price_id:
+        if not _sandbox_allowed():
+            raise HTTPException(
+                status_code=503,
+                detail=f"Stripe price ID is not configured for {plan_key}/{cur}.",
+            )
+        return f"price_test_{plan_key}_{currency.lower()}"
+    return price_id
+
+
+def _claim_webhook_event(db: Session, provider: str, raw_event_id: str) -> bool:
+    """Atomically claim a webhook event ID to prevent concurrent replay races."""
+    digest = raw_event_id if len(raw_event_id) <= 96 else hashlib.sha256(raw_event_id.encode("utf-8")).hexdigest()
+    scoped_id = f"{provider}:{digest}"
+    try:
+        with db.begin_nested():
+            db.add(WebhookEvent(event_id=scoped_id))
+            db.flush()
+        return True
+    except IntegrityError:
+        return False
 
 
 def _credentials() -> tuple[str, str]:
@@ -345,16 +367,35 @@ async def cancel_subscription(
     subscription = db.get(Subscription, user.id)
     if (
         subscription is None
-        or subscription.provider != "razorpay"
         or not subscription.provider_subscription_id
         or subscription.status not in {"active", "trialing", "authenticated"}
     ):
         raise HTTPException(status_code=409, detail="There is no active subscription to cancel.")
-    await _razorpay_request(
-        "POST",
-        f"/subscriptions/{subscription.provider_subscription_id}/cancel",
-        payload={"cancel_at_cycle_end": 1},
-    )
+
+    if subscription.provider == "razorpay":
+        await _razorpay_request(
+            "POST",
+            f"/subscriptions/{subscription.provider_subscription_id}/cancel",
+            payload={"cancel_at_cycle_end": 1},
+        )
+    elif subscription.provider == "stripe":
+        stripe_key = os.environ.get("STRIPE_SECRET_KEY")
+        if stripe_key and stripe is not None:
+            try:
+                stripe.api_key = stripe_key
+                stripe.Subscription.modify(
+                    subscription.provider_subscription_id,
+                    cancel_at_period_end=True,
+                )
+            except Exception as exc:
+                logger.warning("Stripe subscription cancellation failed: %s", exc)
+                if not _sandbox_allowed():
+                    raise HTTPException(status_code=502, detail="Could not cancel subscription with Stripe.")
+        elif not _sandbox_allowed():
+            raise HTTPException(status_code=503, detail="Stripe billing is not configured for production.")
+    elif subscription.provider not in {"razorpay_demo", "sandbox", "trial", "saml_sso"}:
+        raise HTTPException(status_code=409, detail="There is no active subscription to cancel.")
+
     subscription.cancel_at_period_end = True
     subscription.updated_at = utc_now()
     db.commit()
@@ -369,16 +410,21 @@ async def razorpay_webhook(
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     webhook_secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET")
-    if not webhook_secret or not signature:
+    if not webhook_secret:
         raise HTTPException(status_code=503, detail="Razorpay webhooks are not configured.")
+    if not signature:
+        raise HTTPException(status_code=400, detail="Missing X-Razorpay-Signature header.")
     body = await request.body()
     expected = hmac.new(webhook_secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, signature):
+    if not hmac.compare_digest(expected, signature.strip().lower()):
         raise HTTPException(status_code=400, detail="Webhook signature verification failed.")
-    payload = await request.json()
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON webhook payload.")
     event_name = str(payload.get("event", ""))
-    event_id = event_id or hashlib.sha256(body).hexdigest()
-    if db.get(WebhookEvent, event_id):
+    resolved_event_id = event_id or hashlib.sha256(body).hexdigest()
+    if not _claim_webhook_event(db, "razorpay", resolved_event_id):
         return {"status": "already_processed"}
 
     entity = (
@@ -390,12 +436,12 @@ async def razorpay_webhook(
     subscription = db.scalar(
         select(Subscription).where(Subscription.provider_subscription_id == provider_id)
     ) if provider_id else None
-    db.add(WebhookEvent(event_id=event_id))
     if subscription:
         status_by_event = {
             "subscription.activated": "active",
             "subscription.charged": "active",
             "subscription.resumed": "active",
+            "subscription.pending": "past_due",
             "subscription.paused": "paused",
             "subscription.halted": "halted",
             "subscription.cancelled": "cancelled",
@@ -405,7 +451,11 @@ async def razorpay_webhook(
             subscription.status = status_by_event[event_name]
         elif entity.get("status"):
             subscription.status = str(entity["status"])
-        subscription.current_period_end = _subscription_expiry(entity)
+        if event_name in {"subscription.cancelled", "subscription.completed"}:
+            subscription.cancel_at_period_end = False
+        new_expiry = _subscription_expiry(entity)
+        if new_expiry is not None:
+            subscription.current_period_end = new_expiry
         subscription.updated_at = utc_now()
     db.commit()
     return {"status": "accepted"}
@@ -478,6 +528,8 @@ async def create_stripe_checkout(
             }
         except Exception as exc:
             logger.warning("Stripe checkout session creation encountered: %s", exc)
+            if not _sandbox_allowed():
+                raise HTTPException(status_code=502, detail="Stripe checkout is temporarily unavailable.")
             mock_id = f"cs_test_{uuid4().hex[:16]}"
             mock_url = f"{base_url}/?mock_stripe_checkout=1&session_id={mock_id}&plan={payload.plan_key}&currency={currency}"
             return {
@@ -526,7 +578,11 @@ async def create_stripe_portal(
                 return {"portal_url": portal_session.url}
         except Exception as exc:
             logger.warning("Stripe billing portal session creation: %s", exc)
+            if not _sandbox_allowed():
+                raise HTTPException(status_code=502, detail="Stripe billing portal is temporarily unavailable.")
 
+    if not _sandbox_allowed():
+        raise HTTPException(status_code=503, detail="Stripe billing portal is not configured for this subscription.")
     mock_url = f"{base_url}/?portal=stripe_billing_mock"
     return {"portal_url": mock_url}
 
@@ -546,8 +602,8 @@ async def stripe_webhook(
             raise HTTPException(status_code=400, detail="Missing Stripe-Signature header.")
         try:
             event = stripe.Webhook.construct_event(body, signature, webhook_secret)
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Webhook signature verification failed: {exc}")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Webhook signature verification failed.")
     else:
         if _is_production():
             raise HTTPException(status_code=503, detail="Stripe webhooks are not configured for production.")
@@ -556,32 +612,37 @@ async def stripe_webhook(
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON webhook payload.")
 
-    event_id = event.get("id") or hashlib.sha256(body).hexdigest()
-    if db.get(WebhookEvent, event_id):
+    event_id = str(event.get("id") or hashlib.sha256(body).hexdigest())
+    if not _claim_webhook_event(db, "stripe", event_id):
         return {"status": "already_processed"}
 
-    db.add(WebhookEvent(event_id=event_id))
     event_type = str(event.get("type", ""))
     data_obj = (event.get("data") or {}).get("object", {})
 
     if event_type == "checkout.session.completed":
+        payment_status = data_obj.get("payment_status")
+        if payment_status == "unpaid":
+            db.commit()
+            return {"status": "accepted"}
         user_id = data_obj.get("client_reference_id") or (data_obj.get("metadata") or {}).get("user_id")
-        plan_key = (data_obj.get("metadata") or {}).get("plan_key", "pro")
+        raw_plan = (data_obj.get("metadata") or {}).get("plan_key", "pro")
+        plan_key = raw_plan if raw_plan in {"pro", "business", "enterprise"} else "pro"
         sub_id = data_obj.get("subscription")
         if user_id:
-            sub = db.get(Subscription, user_id)
-            if not sub:
-                user = db.get(User, user_id)
-                tenant_id = getattr(user, "tenant_id", None) or getattr(user, "org_id", None) or user_id
-                sub = Subscription(user_id=user_id, tenant_id=tenant_id)
-                db.add(sub)
-            sub.provider = "stripe"
-            sub.provider_subscription_id = str(sub_id) if sub_id else f"sub_{uuid4().hex[:12]}"
-            sub.plan_key = plan_key
-            sub.status = "active"
-            sub.current_period_end = utc_now() + timedelta(days=30)
-            sub.cancel_at_period_end = False
-            sub.updated_at = utc_now()
+            user = db.get(User, user_id)
+            if user is not None:
+                sub = db.get(Subscription, user_id)
+                if not sub:
+                    tenant_id = getattr(user, "tenant_id", None) or getattr(user, "org_id", None) or user_id
+                    sub = Subscription(user_id=user_id, tenant_id=tenant_id)
+                    db.add(sub)
+                sub.provider = "stripe"
+                sub.provider_subscription_id = str(sub_id) if sub_id else f"sub_{uuid4().hex[:12]}"
+                sub.plan_key = plan_key
+                sub.status = "active"
+                sub.current_period_end = utc_now() + timedelta(days=30)
+                sub.cancel_at_period_end = False
+                sub.updated_at = utc_now()
 
     elif event_type in ("customer.subscription.updated", "customer.subscription.created"):
         sub_id = data_obj.get("id")
@@ -602,6 +663,7 @@ async def stripe_webhook(
             sub = db.scalar(select(Subscription).where(Subscription.provider_subscription_id == str(sub_id)))
             if sub:
                 sub.status = "cancelled"
+                sub.cancel_at_period_end = False
                 sub.updated_at = utc_now()
 
     elif event_type == "invoice.payment_succeeded":
@@ -610,6 +672,16 @@ async def stripe_webhook(
             sub = db.scalar(select(Subscription).where(Subscription.provider_subscription_id == str(sub_id)))
             if sub:
                 sub.status = "active"
+                line_items = (data_obj.get("lines") or {}).get("data") or []
+                period_end_ts = (
+                    (line_items[0].get("period") or {}).get("end")
+                    if line_items and isinstance(line_items[0], dict)
+                    else None
+                ) or data_obj.get("period_end")
+                if period_end_ts:
+                    sub.current_period_end = datetime.fromtimestamp(int(period_end_ts), tz=timezone.utc)
+                else:
+                    sub.current_period_end = utc_now() + timedelta(days=30)
                 sub.updated_at = utc_now()
 
     elif event_type == "invoice.payment_failed":
@@ -668,10 +740,10 @@ def activate_sandbox_subscription(
 
 
 class EnterpriseQuoteRequest(BaseModel):
-    company_name: str
-    contact_email: str
-    seats: int = 10
-    erp_system: str = "Tally / NetSuite / SAP"
+    company_name: str = Field(min_length=1, max_length=200)
+    contact_email: str = Field(min_length=3, max_length=320)
+    seats: int = Field(default=10, ge=1, le=10000)
+    erp_system: str = Field(default="Tally / NetSuite / SAP", max_length=120)
     custom_invariants: bool = True
     dedicated_vpc: bool = False
 
@@ -679,9 +751,11 @@ class EnterpriseQuoteRequest(BaseModel):
 @router.post("/enterprise/quote")
 def create_enterprise_quote(
     payload: EnterpriseQuoteRequest,
+    request: Request,
     user: User = Depends(get_verified_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    check_csrf(request)
     """
     Enterprise Sovereign Concierge Quote Generator (₹4,00,000 / $5,000 Annual Contract).
     Issues instant formal pro-forma quote with Net-30 invoice terms.

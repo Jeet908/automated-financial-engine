@@ -135,3 +135,42 @@ def test_audit_verify_fails_closed_when_invariants_failed():
     assert resp.status_code == 200
     assert resp.json()["verified"] is False
 
+
+def test_guest_cookie_cannot_hijack_user_or_access_billing(monkeypatch):
+    import uuid
+    from src.portal import database
+    from src.portal.database import User, init_database
+
+    init_database()
+    client = TestClient(app)
+
+    victim_id = f"user-victim-{uuid.uuid4()}"
+    with database.SessionLocal() as session:
+        session.add(User(id=victim_id, email=f"victim_{uuid.uuid4()}@firm.com", org_id=victim_id))
+        session.commit()
+
+    # Forged unsigned marketlens_guest_id cookie must never authenticate as victim_id
+    client.cookies.set("marketlens_guest_id", victim_id)
+    jobs_resp = client.get("/api/v1/jobs")
+    assert jobs_resp.status_code == 200
+    assert jobs_resp.json().get("jobs", []) == []
+
+    # Guest session created above must still be rejected (401) from allow_guest=False billing endpoints
+    billing_resp = client.post("/api/v1/billing/checkout", json={"plan_key": "pro"})
+    assert billing_resp.status_code in (401, 403)
+
+
+def test_stripe_price_id_fails_closed_in_production(monkeypatch):
+    from src.portal.billing import _stripe_price_id
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("ALLOW_BILLING_SANDBOX", raising=False)
+    monkeypatch.delenv("STRIPE_PRICE_ID_PRO_USD", raising=False)
+    monkeypatch.delenv("STRIPE_PRICE_ID_PRO", raising=False)
+
+    try:
+        _stripe_price_id("pro", "usd")
+        assert False, "Expected 503 when Stripe price ID is missing in production"
+    except HTTPException as exc:
+        assert exc.status_code == 503
+

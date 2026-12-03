@@ -13,7 +13,7 @@ import base64
 import hashlib
 import json
 import uuid
-from datetime import timedelta
+from datetime import timedelta, timezone
 from typing import Any, Dict
 
 from fastapi.testclient import TestClient
@@ -502,3 +502,105 @@ def test_health_endpoint_monetization_features():
     assert "google_sign_in" in features
     assert "saml_sso" in features
     assert features["saml_sso"] is True
+
+
+def test_recurring_billing_cancel_and_webhook_renewal(monkeypatch):
+    """
+    Verify:
+    1. /api/v1/billing/cancel supports sandbox & stripe subscriptions (not just razorpay).
+    2. Stripe invoice.payment_succeeded updates current_period_end for recurring renewals.
+    3. /api/v1/billing/stripe/portal fails closed (503) in production without Stripe config.
+    """
+    init_database()
+    client = TestClient(app)
+
+    with database.SessionLocal() as db:
+        user = _create_test_user(db, "recurring_life@enterprise.com", plan_key="pro")
+        sub = db.get(Subscription, user.id)
+        assert sub is not None
+        sub.provider = "stripe"
+        sub.provider_subscription_id = "sub_stripe_recurring_001"
+        sub.status = "past_due"
+        old_end = utc_now() - timedelta(days=1)
+        sub.current_period_end = old_end
+        db.commit()
+        user_id = user.id
+
+    # 1. Stripe invoice.payment_succeeded renews status + current_period_end
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET", raising=False)
+    future_ts = int((utc_now() + timedelta(days=30)).timestamp())
+    wh_resp = client.post(
+        "/api/v1/billing/stripe/webhook",
+        json={
+            "id": f"evt_renew_{uuid.uuid4().hex}",
+            "type": "invoice.payment_succeeded",
+            "data": {
+                "object": {
+                    "subscription": "sub_stripe_recurring_001",
+                    "lines": {"data": [{"period": {"end": future_ts}}]},
+                }
+            },
+        },
+    )
+    assert wh_resp.status_code == 200
+    assert wh_resp.json()["status"] == "accepted"
+
+    with database.SessionLocal() as db:
+        sub_after = db.get(Subscription, user_id)
+        assert sub_after is not None
+        assert sub_after.status == "active"
+        assert sub_after.current_period_end is not None
+        actual_end = sub_after.current_period_end
+        if actual_end.tzinfo is None:
+            actual_end = actual_end.replace(tzinfo=timezone.utc)
+        assert actual_end.timestamp() >= future_ts - 1
+
+    # 2. /api/v1/billing/cancel works for Stripe subscription in dev/sandbox
+    reg_email = f"recurring_{uuid.uuid4().hex[:8]}@enterprise.com"
+    reg_resp = client.post(
+        "/api/v1/auth/register",
+        json={"email": reg_email, "password": "Password12345!", "accepted_terms": True},
+    )
+    assert reg_resp.status_code in (200, 201, 202)
+    csrf_tok = client.cookies.get("marketlens_csrf", "")
+
+    with database.SessionLocal() as db:
+        reg_user = db.query(User).filter(User.email == reg_email).first()
+        assert reg_user is not None
+        reg_user.email_verified = True
+        reg_sub = db.get(Subscription, reg_user.id)
+        if reg_sub is None:
+            reg_sub = Subscription(user_id=reg_user.id, tenant_id=reg_user.org_id)
+            db.add(reg_sub)
+        reg_sub.provider = "stripe"
+        reg_sub.provider_subscription_id = f"sub_cancel_{uuid.uuid4().hex[:8]}"
+        reg_sub.plan_key = "pro"
+        reg_sub.status = "active"
+        reg_sub.current_period_end = utc_now() + timedelta(days=30)
+        reg_sub.cancel_at_period_end = False
+        db.commit()
+        reg_user_id = reg_user.id
+
+    cancel_resp = client.post(
+        "/api/v1/billing/cancel",
+        headers={"x-csrf-token": csrf_tok},
+    )
+    assert cancel_resp.status_code == 200
+    assert cancel_resp.json()["status"] == "cancellation_scheduled"
+
+    with database.SessionLocal() as db:
+        sub_cancelled = db.get(Subscription, reg_user_id)
+        assert sub_cancelled is not None
+        assert sub_cancelled.cancel_at_period_end is True
+
+    # 3. /api/v1/billing/stripe/portal fails closed in production when unconfigured
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("ALLOW_BILLING_SANDBOX", raising=False)
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    portal_resp = client.post(
+        "/api/v1/billing/stripe/portal",
+        headers={"x-csrf-token": csrf_tok},
+    )
+    assert portal_resp.status_code == 503
+

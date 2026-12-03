@@ -313,6 +313,13 @@ def run_erp_sample_demo(
             execute_erp_sample_demo(p, j, t, w)
         except Exception as exc:
             logger.exception("Sample ERP demo failed for %s: %s", j, exc)
+            try:
+                from src.workers.tasks import _update_job_status
+                from src.portal.progress_bus import emit_job_progress
+                _update_job_status(j, status="failed", error_code="erp_sample_demo_failed")
+                emit_job_progress(j, "error", 100, f"Sample ERP demo failed: {exc}", 0.0, data={"error": str(exc)}, event_type="error")
+            except Exception:
+                logger.exception("Failed to mark ERP sample job %s as failed.", j)
 
     background_tasks.add_task(_run_sample_task, prov_key, job.id, auth.tenant_id, workspace)
 

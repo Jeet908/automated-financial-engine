@@ -168,6 +168,17 @@ def authenticate_request(
         user = db.get(User, user_id)
         if user is not None:
             if request.session.get("is_guest"):
+                if not allow_guest or not str(user.id).startswith("guest_"):
+                    raise HTTPException(
+                        status_code=401,
+                        detail="Sign in to continue or provide an X-API-Key.",
+                    )
+                guest_scopes = ["model:write", "model:read"]
+                if required_scope and required_scope not in guest_scopes:
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Guest access does not permit '{required_scope}'. Sign in to continue.",
+                    )
                 tenant_id = user.id
                 setattr(user, "tenant_id", tenant_id)
                 setattr(user, "is_guest", True)
@@ -176,7 +187,7 @@ def authenticate_request(
                     tenant_id=tenant_id,
                     auth_type="guest",
                     api_key=None,
-                    scopes=["model:write", "model:read"],
+                    scopes=guest_scopes,
                 )
                 setattr(request.state, "auth_context", auth_ctx)
                 setattr(request.state, "is_guest", True)
@@ -213,11 +224,8 @@ def authenticate_request(
                 detail="Guest valuation limit reached (1 run). Sign up for a 14-day free trial or sign in to continue.",
             )
 
-        # Synthesize persistent guest user for trial run
-        guest_id = request.cookies.get("marketlens_guest_id")
+        # Synthesize persistent guest user for trial run (never trust unsigned client guest_id cookies)
         guest_user = None
-        if guest_id:
-            guest_user = db.get(User, guest_id)
         if not guest_user:
             guest_id = f"guest_{secrets.token_hex(10)}"
             guest_email = f"{guest_id}@guest.marketlens.local"
