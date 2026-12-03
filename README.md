@@ -1,4 +1,4 @@
-# MarketLens Analytics — Automated Financial Modeling & Valuation Engine
+# ValuCore — Automated Financial Modeling & Valuation Engine
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -6,13 +6,15 @@
 [![Balance Sheet Plug: 0.00](https://img.shields.io/badge/Balance%20Sheet%20Plug-0.000-brightgreen.svg)]()
 [![Model Quality: Institutional Grade](https://img.shields.io/badge/Model%20Quality-Wall%20Street%20Standard-blue.svg)]()
 
+> **Live Portal:** `https://valucore.up.railway.app`
+>
 > **An autonomous, production-ready quantitative financial engineering platform that builds, stress-tests, audits, and packages full 3-statement financial models, multi-method valuations (DCF, Trading Comps, LBO), 2D sensitivity heatmaps, 5-Way DuPont ROE waterfalls, C-Suite operational diagnostics, and 10,000-iteration Monte Carlo simulations with zero manual plugs.**
 
 ---
 
 ## 1. Executive Summary & Core Capabilities
 
-MarketLens Analytics eliminates manual spreadsheet errors and modeling drift by programmatically constructing audit-ready institutional models across **US GAAP (ASC 606 / 842)**, **India Ind AS / Schedule III**, and **UK / EU IFRS**.
+ValuCore eliminates manual spreadsheet errors and modeling drift by programmatically constructing audit-ready institutional models across **US GAAP (ASC 606 / 842)**, **India Ind AS / Schedule III**, and **UK / EU IFRS**.
 
 * **Self-Balancing 3-Statement Architecture:** Fully coupled Income Statement, Balance Sheet, and Cash Flow Statement. Total Assets identically equal Total Liabilities & Equity ($Assets - L\&E = 0.00$) across all historical and projected periods with **zero plug figures**.
 * **Dynamic Top-100 Global Universe (11 GICS Sectors):** Tracks a 122-company contender pool (`SEED_TOP_100_CHAMPIONS` + `EXTRA_CONTENDER_CHAMPIONS`), ranks dynamically by FX-normalized market capitalization (`[:100]`), and supports sector filtering, typeahead search, and company-level selection (`#domain-selector` + `#company-selector`).
@@ -123,26 +125,28 @@ automated-financial-engine/
 │   ├── ingestion/                     # MarketUniverseManager (Top-100 GICS) & LiveWebScraper
 │   ├── exporters/                     # Adapter, WorkbookCompiler, FormulaChecker & ExecutivePackCompiler (PDF/PPTX/ZIP)
 │   ├── portal/                        # Auth, SAML 2.0 SSO, Stripe/Razorpay billing, Scoped VaaS API keys, Jobs & Static UI
-│   ├── workers/                       # Celery app & distributed tasks (valuation_heavy, scraper_daily)
+│   ├── workers/                       # Celery app, distributed tasks (valuation_heavy, scraper_daily) & daily dunning ops
+│   ├── gtm/                           # Autonomous GTM outreach pipeline with proof assets, rate limits & suppression
 │   ├── storage/                       # Cloudflare R2 / AWS S3 presigned artifact delivery
 │   ├── mesh/                          # Regulatory & sector benchmark multiples
-│   └── observability/                 # OpenTelemetry & SLA tracking
+│   └── observability/                 # OpenTelemetry, SLA tracking & security watchdog
 ├── benchmarks/                        # Multi-regime 6-gate benchmark runner & reports
 ├── docs/                              # Architecture, Methodology, User Guide & SaaS Launch Checklist
-└── tests/                             # Full pytest suite (accounting, parity, SSE, audit ledger, billing, SSO, VaaS)
+└── tests/                             # Full pytest suite (accounting, parity, SSE, audit ledger, billing, SSO, VaaS, GTM)
 ```
 
 ---
 
 ## 5. Production SaaS, Security & Railway Deployment
 
-MarketLens Analytics supports multi-tenant SaaS operations and horizontal scaling:
+ValuCore supports multi-tenant SaaS operations, recurring billing, and horizontal scaling:
 
 * **Authentication & Enterprise SSO:** Email/password with verification, Google OAuth, 1-run frictionless guest mode, and tenant-isolated **SAML 2.0 SSO** (`cryptography` XML signature verification).
-* **Billing & Tier Gating:** Multi-currency (`USD`, `INR`, `EUR`, `GBP`) via **Stripe** and **Razorpay** across `Free` (`$0`), `Pro` (`$499/mo`), `Business` (`$1,499/mo`), and `Enterprise` (`$4,999/mo`).
+* **Recurring Billing & Self-Serve Upgrades:** Multi-currency (`USD`, `INR`, `EUR`, `GBP`) dual-rail checkout via **Stripe** and **Razorpay** across `Free` (`$0`), `Pro` (`$499/mo`), `Business` (`$1,499/mo`), and `Enterprise` (`$4,999/mo`), with self-serve plan upgrades (`/api/v1/billing/upgrade`), Stripe Billing Portal (`/api/v1/billing/stripe/portal`), multi-provider cancellation (`/api/v1/billing/cancel`), atomic webhook idempotency, and automated trial-expiry / past-due dunning (`src/workers/revenue_ops.py`).
+* **Fail-Closed Production Controls:** Strict `APP_ENV=production` enforcement for Stripe checkout/portal/webhooks, `ADMIN_API_TOKEN` gating on ops endpoints (`/api/v1/health/security-watchdog`, `/api/v1/market/sync`), and fail-closed Merkle audit verification.
 * **Scoped VaaS API Keys:** `ml_live_...` SHA-256 hashed keys with per-minute sliding-window rate limiting backed by **Redis** (`REDIS_URL`) with automatic in-memory fallback.
 * **Data Retention & Encryption at Rest:** Tenant job workspaces under `DATA_DIR/accounts/<user_id>/jobs/<job_id>` are automatically purged on a configurable **24-hour TTL** (`JOB_RETENTION_HOURS=24`), while SHA-256 Merkle audit ledger records remain verifiable in the database. OAuth/ERP tokens are encrypted at rest with `Fernet` (`TOKEN_ENCRYPTION_KEY`).
-* **Database & Workers:** Supports PostgreSQL 16 (`DATABASE_URL`) with automatic SQLite fallback (`_ensure_sqlite_columns` auto-migration) and Celery/Redis workers (`valuation_heavy`, `scraper_daily`) with FastAPI `BackgroundTasks` fallback.
+* **Database & Workers:** Supports PostgreSQL 16 (`DATABASE_URL`) with SQLite fallback (`_ensure_sqlite_columns` auto-migration) and Celery/Redis workers (`valuation_heavy`, `scraper_daily`) with FastAPI `BackgroundTasks` fallback.
 
 See [`docs/SAAS_LAUNCH.md`](docs/SAAS_LAUNCH.md) for the full Railway production environment checklist before accepting customer traffic or payments.
 
