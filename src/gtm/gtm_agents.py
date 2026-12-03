@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_QUEUE_PATH = PROJECT_ROOT / "scripts" / "outreach_queue.json"
 DEFAULT_SENT_LOG_PATH = PROJECT_ROOT / "scripts" / "outreach_sent_log.json"
+DEFAULT_SUPPRESSION_PATH = PROJECT_ROOT / "scripts" / "outreach_suppression.json"
 
 
 @dataclass(frozen=True)
@@ -170,8 +171,21 @@ class OutreachComposerAgent:
 class DispatchAgent:
     """Agent 4: Idempotently dispatches composed emails via src.portal.mailer (dry-run by default)."""
 
-    def __init__(self, sent_log_path: Path = DEFAULT_SENT_LOG_PATH) -> None:
+    def __init__(
+        self,
+        sent_log_path: Path = DEFAULT_SENT_LOG_PATH,
+        suppression_path: Optional[Path] = DEFAULT_SUPPRESSION_PATH,
+    ) -> None:
         self.sent_log_path = sent_log_path
+        self.suppression_path = suppression_path
+
+    def _load_suppression(self) -> tuple[set[str], set[str]]:
+        if not self.suppression_path or not self.suppression_path.is_file():
+            return set(), set()
+        data = json.loads(self.suppression_path.read_text(encoding="utf-8"))
+        emails = {e.strip().lower() for e in data.get("emails", []) if isinstance(e, str) and e.strip()}
+        domains = {d.strip().lower().lstrip("@") for d in data.get("domains", []) if isinstance(d, str) and d.strip()}
+        return emails, domains
 
     def _load_sent_ids(self) -> tuple[set[str], set[str]]:
         if not self.sent_log_path.is_file():
@@ -223,7 +237,8 @@ class DispatchAgent:
             }
 
         sent_ids, sent_emails = self._load_sent_ids()
-        suppressed = {e.strip().lower() for e in (suppressed_emails or set()) if e}
+        file_suppressed_emails, suppressed_domains = self._load_suppression()
+        suppressed = {e.strip().lower() for e in (suppressed_emails or set()) if e} | file_suppressed_emails
         smtp_ready = email_delivery_configured()
         if not dry_run and not smtp_ready:
             return {
@@ -269,6 +284,7 @@ class DispatchAgent:
             raw_to = (msg.get("to_email") or "").strip()
             _, parsed_email = parseaddr(raw_to)
             norm_email = parsed_email.strip().lower()
+            email_domain = norm_email.split("@", 1)[1] if "@" in norm_email else ""
             subj = str(msg.get("subject") or "")
             if (
                 fid in sent_ids
@@ -279,6 +295,7 @@ class DispatchAgent:
                 or "\r" in subj
                 or "\n" in subj
                 or norm_email in suppressed
+                or email_domain in suppressed_domains
                 or norm_email in sent_emails
             ):
                 skipped_count += 1
@@ -313,6 +330,8 @@ def run_gtm_pipeline(
     targets_file: Optional[Path] = None,
     queue_out_path: Path = DEFAULT_QUEUE_PATH,
     sent_log_path: Path = DEFAULT_SENT_LOG_PATH,
+    suppression_path: Optional[Path] = DEFAULT_SUPPRESSION_PATH,
+    suppressed_emails: Optional[set[str]] = None,
     app_url: str = "https://automated-financial-engine-production.up.railway.app",
     dry_run: bool = True,
 ) -> Dict[str, Any]:
@@ -342,7 +361,10 @@ def run_gtm_pipeline(
         encoding="utf-8",
     )
 
-    dispatch_summary = DispatchAgent(sent_log_path=sent_log_path).dispatch(messages, dry_run=dry_run)
+    dispatch_summary = DispatchAgent(
+        sent_log_path=sent_log_path,
+        suppression_path=suppression_path,
+    ).dispatch(messages, dry_run=dry_run, suppressed_emails=suppressed_emails)
     return {
         "firms_count": len(firms),
         "proof": proof,

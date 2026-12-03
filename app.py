@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import html
 import logging
 import os
@@ -272,9 +274,22 @@ async def health_sla():
     return sla_tracker.get_summary()
 
 
+def _require_ops_admin(request: Request) -> None:
+    admin_token = os.environ.get("ADMIN_API_TOKEN", "").strip()
+    if is_production or admin_token:
+        auth_header = request.headers.get("authorization", "")
+        bearer = auth_header[7:].strip() if auth_header.startswith("Bearer ") else ""
+        header_tok = request.headers.get("x-admin-token", "").strip() or bearer
+        if not admin_token:
+            raise HTTPException(status_code=503, detail="Admin operations endpoint is not configured.")
+        if not header_tok or not hmac.compare_digest(header_tok, admin_token):
+            raise HTTPException(status_code=403, detail="Admin authorization required.")
+
+
 @app.get("/api/v1/health/security-watchdog")
-async def health_security_watchdog():
+async def health_security_watchdog(request: Request):
     """Returns continuous security posture & self-debug watchdog status."""
+    _require_ops_admin(request)
     report = watchdog.audit_security_posture()
     if is_production:
         report = {k: v for k, v in report.items() if k != "recent_incidents"}
@@ -364,7 +379,8 @@ async def search_market_universe(
 
 
 @app.post("/api/v1/market/sync")
-async def sync_market_universe_endpoint():
+async def sync_market_universe_endpoint(request: Request):
+    _require_ops_admin(request)
     from src.ingestion.market_universe import market_universe
     res = market_universe.sync_market_data(force=True)
     return res

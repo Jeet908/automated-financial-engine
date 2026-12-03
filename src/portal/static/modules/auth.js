@@ -116,13 +116,25 @@ export function setAccess(account) {
         }
         if (cancelBtn) {
             const canCancel = Boolean(
-                subscription &&
-                ['active', 'trialing', 'authenticated'].includes(subscription.status) &&
-                !subscription.cancel_at_period_end &&
-                subscription.provider &&
-                subscription.provider !== 'trial'
+                subscription && (
+                    subscription.can_cancel !== undefined
+                        ? subscription.can_cancel
+                        : (['active', 'trialing', 'authenticated'].includes(subscription.status) &&
+                           !subscription.cancel_at_period_end &&
+                           subscription.provider &&
+                           subscription.provider !== 'trial')
+                )
             );
             cancelBtn.hidden = !canCancel;
+        }
+        const manageBillingBtn = document.getElementById('manage-billing');
+        if (manageBillingBtn) {
+            const canManage = Boolean(
+                subscription &&
+                subscription.provider === 'stripe' &&
+                ['active', 'trialing', 'authenticated', 'past_due'].includes(subscription.status)
+            );
+            manageBillingBtn.hidden = !canManage;
         }
         if (typeof window._refreshJobHistory === 'function') {
             window._refreshJobHistory();

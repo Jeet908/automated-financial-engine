@@ -226,6 +226,12 @@ def account_summary(db: Session, user: User) -> dict[str, object]:
         "subscription": (
             {
                 "status": subscription.status,
+                "provider": subscription.provider,
+                "can_cancel": bool(
+                    subscription.provider_subscription_id
+                    and subscription.status in {"active", "trialing", "authenticated"}
+                    and not subscription.cancel_at_period_end
+                ),
                 "cancel_at_period_end": subscription.cancel_at_period_end,
                 "current_period_end": (
                     subscription.current_period_end.isoformat()

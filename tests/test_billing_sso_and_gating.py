@@ -604,3 +604,46 @@ def test_recurring_billing_cancel_and_webhook_renewal(monkeypatch):
     )
     assert portal_resp.status_code == 503
 
+
+def test_self_serve_plan_upgrade_and_account_summary_fields(monkeypatch):
+    init_database()
+    client = TestClient(app)
+
+    monkeypatch.setenv("APP_ENV", "development")
+    reg_email = f"upgrade_{uuid.uuid4().hex[:8]}@enterprise.com"
+    reg_resp = client.post(
+        "/api/v1/auth/register",
+        json={"email": reg_email, "password": "Password12345!", "accepted_terms": True},
+    )
+    assert reg_resp.status_code in (200, 201, 202)
+    csrf_tok = client.cookies.get("marketlens_csrf", "")
+
+    with database.SessionLocal() as db:
+        u = db.query(User).filter(User.email == reg_email).first()
+        assert u is not None
+        u.email_verified = True
+        sub = db.get(Subscription, u.id)
+        if sub is None:
+            sub = Subscription(user_id=u.id, tenant_id=u.org_id)
+            db.add(sub)
+        sub.provider = "sandbox"
+        sub.provider_subscription_id = f"sub_sbx_{uuid.uuid4().hex[:8]}"
+        sub.plan_key = "pro"
+        sub.status = "active"
+        sub.current_period_end = utc_now() + timedelta(days=30)
+        sub.cancel_at_period_end = False
+        db.commit()
+
+    upg_resp = client.post(
+        "/api/v1/billing/upgrade",
+        json={"plan_key": "business"},
+        headers={"x-csrf-token": csrf_tok},
+    )
+    assert upg_resp.status_code == 200
+    data = upg_resp.json()
+    assert data["status"] == "upgraded"
+    assert data["plan_key"] == "business"
+    assert data["account"]["plan"]["key"] == "business"
+    assert data["account"]["subscription"]["provider"] == "sandbox"
+    assert data["account"]["subscription"]["can_cancel"] is True
+

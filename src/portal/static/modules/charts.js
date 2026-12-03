@@ -41,6 +41,17 @@ export function initSensitivityHeatmap(data) {
     }
     if (sens.fcff_list && sens.fcff_list.length) {
         sensState.fcffList = sens.fcff_list;
+        sensState.directMatrix = null;
+        sensState.directRows = null;
+        sensState.directCols = null;
+    } else if (Array.isArray(sens.matrix) && sens.matrix.length === 5) {
+        sensState.directMatrix = sens.matrix;
+        sensState.directRows = Array.isArray(sens.row_values) ? sens.row_values : null;
+        sensState.directCols = Array.isArray(sens.col_values) ? sens.col_values : null;
+    } else {
+        sensState.directMatrix = null;
+        sensState.directRows = null;
+        sensState.directCols = null;
     }
     if (sens.base_debt !== undefined) sensState.baseDebt = sens.base_debt;
     if (sens.base_cash !== undefined) sensState.baseCash = sens.base_cash;
@@ -87,20 +98,25 @@ export function renderSensitivityHeatmap() {
     const step = sensState.stepBps / 10000;
     const gStep = step * 0.5;
 
-    const waccSteps = [
-        sensState.centerWacc - 2 * step,
-        sensState.centerWacc - step,
-        sensState.centerWacc,
-        sensState.centerWacc + step,
-        sensState.centerWacc + 2 * step
-    ];
-    const growthSteps = [
-        sensState.centerGrowth - 2 * gStep,
-        sensState.centerGrowth - gStep,
-        sensState.centerGrowth,
-        sensState.centerGrowth + gStep,
-        sensState.centerGrowth + 2 * gStep
-    ];
+    const useDirect = Array.isArray(sensState.directMatrix) && sensState.directMatrix.length === 5;
+    const waccSteps = (useDirect && sensState.directRows && sensState.directRows.length === 5)
+        ? sensState.directRows
+        : [
+            sensState.centerWacc - 2 * step,
+            sensState.centerWacc - step,
+            sensState.centerWacc,
+            sensState.centerWacc + step,
+            sensState.centerWacc + 2 * step
+        ];
+    const growthSteps = (useDirect && sensState.directCols && sensState.directCols.length === 5)
+        ? sensState.directCols
+        : [
+            sensState.centerGrowth - 2 * gStep,
+            sensState.centerGrowth - gStep,
+            sensState.centerGrowth,
+            sensState.centerGrowth + gStep,
+            sensState.centerGrowth + 2 * gStep
+        ];
 
     let html = '<thead><tr><th style="width:18%;">WACC \\ g</th>';
     for (let j = 0; j < 5; j++) {
@@ -114,7 +130,14 @@ export function renderSensitivityHeatmap() {
         for (let j = 0; j < 5; j++) {
             const g = growthSteps[j];
             const isCenter = (i === 2 && j === 2);
-            const cell = calculateSensitivityCell(w, g);
+            const cell = useDirect
+                ? (() => {
+                    const rawP = Number(sensState.directMatrix[i][j]);
+                    const valid = Number.isFinite(rawP) && w > g + 0.001;
+                    const upside = (valid && sensState.marketPrice > 0) ? ((rawP / sensState.marketPrice - 1) * 100) : 0;
+                    return { w, g, ev: 0, equity: 0, price: valid ? rawP : 0, upside, invalid: !valid };
+                })()
+                : calculateSensitivityCell(w, g);
 
             let cellClass = 'heat-cell font-mono tabular-nums';
             if (isCenter) cellClass += ' cell-center';

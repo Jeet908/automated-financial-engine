@@ -56,3 +56,18 @@ def test_watchdog_captures_sanitized_incident_and_health_endpoint():
     data = resp.json()
     assert "security_score" in data
     assert "checks" in data
+
+
+def test_ops_endpoints_require_admin_token_when_configured(monkeypatch):
+    monkeypatch.setenv("ADMIN_API_TOKEN", "super-secret-ops-token")
+    client = TestClient(app)
+
+    assert client.get("/api/v1/health/security-watchdog").status_code == 403
+    assert client.post("/api/v1/market/sync").status_code == 403
+
+    ok_resp = client.get(
+        "/api/v1/health/security-watchdog",
+        headers={"X-Admin-Token": "super-secret-ops-token"},
+    )
+    assert ok_resp.status_code == 200
+    assert "security_score" in ok_resp.json()

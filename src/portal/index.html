@@ -2857,8 +2857,8 @@
                 order: 1 !important;
                 margin-left: auto !important;
             }
-            .nav-auth-signin,
-            #nav-auth-button {
+            .nav-auth-signin:not([hidden]),
+            #nav-auth-button:not([hidden]) {
                 display: inline-flex !important;
                 align-items: center !important;
                 justify-content: center !important;
@@ -2880,18 +2880,18 @@
                 background: rgba(255, 255, 255, 0.16) !important;
                 transform: scale(0.98);
             }
-            #nav-account-label {
+            #nav-account-label:not([hidden]) {
                 display: inline-flex !important;
                 max-width: 100px !important;
                 overflow: hidden !important;
                 text-overflow: ellipsis !important;
                 white-space: nowrap !important;
                 font-size: 11px !important;
-                color: #cbd5e1 !important;
-                background: rgba(255, 255, 255, 0.06) !important;
+                color: #0F172A !important;
+                background: rgba(15, 23, 42, 0.05) !important;
                 padding: 4px 8px !important;
                 border-radius: 6px !important;
-                border: 1px solid rgba(255, 255, 255, 0.12) !important;
+                border: 1px solid rgba(15, 23, 42, 0.14) !important;
             }
             .nav-menu-toggle-btn {
                 width: 32px !important;
@@ -3718,6 +3718,7 @@
                         </div>
                         <div class="account-actions">
                             <button class="secondary-button" id="btn-logout" type="button">Sign out</button>
+                            <button class="secondary-button" id="manage-billing" type="button" hidden>Manage Billing</button>
                             <button class="secondary-button" id="cancel-subscription" type="button" hidden>Cancel renewal</button>
                         </div>
                         <div class="job-history">
@@ -4462,36 +4463,42 @@ curl -X GET https://automated-financial-engine-production.up.railway.app/api/v1/
   -H "X-API-Key: ml_live_YOUR_SECRET_KEY"</pre>
                 </div>
             </section>
-
-            <!-- 3-COLUMN RESPONSIVE INSTITUTIONAL SUBSCRIPTION MATRIX -->
-            <section class="plans-card bento-cell" id="pricing" aria-labelledby="plans-heading">
-                <div class="plans-header-row">
-                    <div>
-                        <h2 id="plans-heading">Institutional Subscription &amp; Sovereign Tiers</h2>
-                        <p>Institutional financial intelligence, automated monthly board packs, and deterministic valuation infrastructure.</p>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:var(--space-2);">
-                        <span id="detected-currency-badge" class="status-dot-badge" style="background:rgba(255,255,255,0.04); border-color:rgba(255,255,255,0.12); color:#cbd5e1; font-size:var(--font-xs); padding:4px 12px;">
-                            <span class="pulse-dot" style="background:#60a5fa;"></span> <span id="detected-currency-label">Localized Currency &middot; Auto-Resolved</span>
-                        </span>
-                    </div>
-                </div>
-                <div id="plan-grid" class="plan-grid" aria-live="polite"></div>
-                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; margin-top:var(--space-4); padding-top:var(--space-3); border-top:1px solid rgba(255,255,255,0.08);">
-                    <p class="locked-note" id="billing-note" style="margin:0; font-size:var(--font-xs); color:var(--text-dim);">
-                        Multi-currency dual-rail settlement (Stripe &amp; Razorpay) &middot; Single-tenant VPC isolation &middot; Cryptographically verified double-entry accounting.
-                    </p>
-                    <div style="display:flex; gap:var(--space-2); align-items:center; font-size:var(--font-xs); color:var(--text-secondary);">
-                        <span class="status-dot-badge" style="background:rgba(255,255,255,0.04); border-color:rgba(255,255,255,0.10); padding:3px 9px; font-size:11px; color:#cbd5e1;">
-                            <span class="pulse-dot" style="background:#10b981;"></span> SOC 2 Type II Attestation Ready
-                        </span>
-                        <span class="status-dot-badge" style="background:rgba(255,255,255,0.04); border-color:rgba(255,255,255,0.10); padding:3px 9px; font-size:11px; color:#cbd5e1;">
-                            <span class="pulse-dot" style="background:#3b82f6;"></span> 99.9% Telemetry SLA
-                        </span>
-                    </div>
-                </div>
-            </section>
         </div>
+
+        <!-- 3-COLUMN RESPONSIVE INSTITUTIONAL SUBSCRIPTION MATRIX (ALWAYS VISIBLE) -->
+        <section class="plans-card bento-cell" id="pricing" aria-labelledby="plans-heading" style="margin-top: var(--space-6);">
+            <div class="plans-header-row">
+                <div>
+                    <h2 id="plans-heading">Institutional Subscription &amp; Sovereign Tiers</h2>
+                    <p>Institutional financial intelligence, automated monthly board packs, and deterministic valuation infrastructure.</p>
+                </div>
+                <div style="display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap;">
+                    <div id="currency-switcher" class="currency-switcher" role="group" aria-label="Select billing currency" style="display:inline-flex; gap:4px; background:rgba(255,255,255,0.04); padding:3px; border-radius:8px; border:1px solid rgba(255,255,255,0.10);">
+                        <button type="button" class="currency-btn" data-currency="USD" style="font-size:11px; padding:3px 8px; border-radius:6px; border:none; background:transparent; color:#cbd5e1; cursor:pointer;">USD</button>
+                        <button type="button" class="currency-btn" data-currency="INR" style="font-size:11px; padding:3px 8px; border-radius:6px; border:none; background:transparent; color:#cbd5e1; cursor:pointer;">INR</button>
+                        <button type="button" class="currency-btn" data-currency="EUR" style="font-size:11px; padding:3px 8px; border-radius:6px; border:none; background:transparent; color:#cbd5e1; cursor:pointer;">EUR</button>
+                        <button type="button" class="currency-btn" data-currency="GBP" style="font-size:11px; padding:3px 8px; border-radius:6px; border:none; background:transparent; color:#cbd5e1; cursor:pointer;">GBP</button>
+                    </div>
+                    <span id="detected-currency-badge" class="status-dot-badge" style="background:rgba(255,255,255,0.04); border-color:rgba(255,255,255,0.12); color:#cbd5e1; font-size:var(--font-xs); padding:4px 12px;">
+                        <span class="pulse-dot" style="background:#60a5fa;"></span> <span id="detected-currency-label">Localized Currency &middot; Auto-Resolved</span>
+                    </span>
+                </div>
+            </div>
+            <div id="plan-grid" class="plan-grid" aria-live="polite"></div>
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; margin-top:var(--space-4); padding-top:var(--space-3); border-top:1px solid rgba(255,255,255,0.08);">
+                <p class="locked-note" id="billing-note" style="margin:0; font-size:var(--font-xs); color:var(--text-dim);">
+                    Multi-currency dual-rail settlement (Stripe &amp; Razorpay) &middot; Single-tenant VPC isolation &middot; Cryptographically verified double-entry accounting.
+                </p>
+                <div style="display:flex; gap:var(--space-2); align-items:center; font-size:var(--font-xs); color:var(--text-secondary);">
+                    <span class="status-dot-badge" style="background:rgba(255,255,255,0.04); border-color:rgba(255,255,255,0.10); padding:3px 9px; font-size:11px; color:#cbd5e1;">
+                        <span class="pulse-dot" style="background:#10b981;"></span> SOC 2 Type II Attestation Ready
+                    </span>
+                    <span class="status-dot-badge" style="background:rgba(255,255,255,0.04); border-color:rgba(255,255,255,0.10); padding:3px 9px; font-size:11px; color:#cbd5e1;">
+                        <span class="pulse-dot" style="background:#3b82f6;"></span> 99.9% Telemetry SLA
+                    </span>
+                </div>
+            </div>
+        </section>
     </main>
 
     <!-- ZERO-BOUNCE ENTERPRISE TRIAL ACTIVATION MODAL -->

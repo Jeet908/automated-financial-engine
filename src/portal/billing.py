@@ -357,6 +357,92 @@ async def verify_checkout(
     }
 
 
+class UpgradePlanRequest(BaseModel):
+    plan_key: str
+
+
+@router.post("/upgrade")
+async def upgrade_subscription_plan(
+    payload: UpgradePlanRequest,
+    request: Request,
+    user: User = Depends(get_verified_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Self-serve plan upgrade/change for active subscribers.
+    Supports live Stripe proration, sandbox/trial upgrades, or signals checkout when unsubscribed.
+    """
+    check_csrf(request)
+    if payload.plan_key not in {"pro", "business", "enterprise"}:
+        raise HTTPException(status_code=422, detail="Choose a valid paid plan (pro, business, or enterprise).")
+
+    subscription = db.get(Subscription, user.id)
+    current_plan, _ = effective_plan(db, user.id)
+    if (
+        subscription is None
+        or current_plan in {"free", "free_trial"}
+        or not subscription.provider_subscription_id
+        or subscription.status not in {"active", "trialing", "authenticated"}
+    ):
+        return {
+            "requires_checkout": True,
+            "plan_key": payload.plan_key,
+            "message": "Complete checkout to activate this plan.",
+        }
+
+    if subscription.plan_key == payload.plan_key:
+        return {
+            "status": "unchanged",
+            "plan_key": payload.plan_key,
+            "account": account_summary(db, user),
+            "message": f"You are already on the {payload.plan_key.title()} plan.",
+        }
+
+    if subscription.provider == "stripe":
+        stripe_key = os.environ.get("STRIPE_SECRET_KEY")
+        if stripe_key and stripe is not None:
+            try:
+                stripe.api_key = stripe_key
+                stripe_sub = stripe.Subscription.retrieve(subscription.provider_subscription_id)
+                items = (stripe_sub.get("items") or {}).get("data") or []
+                if not items:
+                    raise ValueError("No subscription item found on Stripe subscription.")
+                new_price_id = _stripe_price_id(payload.plan_key, "usd")
+                stripe.Subscription.modify(
+                    subscription.provider_subscription_id,
+                    items=[{"id": items[0]["id"], "price": new_price_id}],
+                    proration_behavior="create_prorations",
+                )
+            except HTTPException:
+                raise
+            except Exception as exc:
+                logger.warning("Stripe subscription upgrade failed: %s", exc)
+                if not _sandbox_allowed():
+                    raise HTTPException(status_code=502, detail="Could not update subscription with Stripe.")
+        elif not _sandbox_allowed():
+            raise HTTPException(status_code=503, detail="Stripe billing is not configured for production.")
+    elif subscription.provider == "razorpay":
+        if not _sandbox_allowed():
+            return {
+                "requires_checkout": True,
+                "plan_key": payload.plan_key,
+                "message": "Cancel your existing Razorpay cycle or contact billing to switch tiers.",
+            }
+    elif subscription.provider not in {"sandbox", "razorpay_demo", "trial", "saml_sso"}:
+        raise HTTPException(status_code=409, detail="Current subscription provider does not support self-serve upgrades.")
+
+    subscription.plan_key = payload.plan_key
+    subscription.cancel_at_period_end = False
+    subscription.updated_at = utc_now()
+    db.commit()
+    return {
+        "status": "upgraded",
+        "plan_key": payload.plan_key,
+        "account": account_summary(db, user),
+        "message": f"Successfully upgraded to {payload.plan_key.title()}!",
+    }
+
+
 @router.post("/cancel")
 async def cancel_subscription(
     request: Request,

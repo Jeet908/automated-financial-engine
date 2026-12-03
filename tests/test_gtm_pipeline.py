@@ -147,3 +147,29 @@ def test_gtm_dispatch_respects_max_per_run_dedupes_email_and_fails_closed(tmp_pa
     with pytest.raises(Exception):
         DispatchAgent(sent_log_path=bad_log).dispatch(msgs, dry_run=False)
 
+
+def test_gtm_persistent_suppression_file_and_domain_optout(tmp_path: Path, monkeypatch):
+    import json
+
+    monkeypatch.setattr("src.portal.mailer.email_delivery_configured", lambda: True)
+    monkeypatch.delenv("GTM_KILL_SWITCH", raising=False)
+    sent = []
+    monkeypatch.setattr("src.portal.mailer.send_email", lambda to, subj, body: sent.append(to))
+
+    supp_path = tmp_path / "suppression.json"
+    supp_path.write_text(
+        json.dumps({"emails": ["blocked@ok.com"], "domains": ["optout-firm.com"]}),
+        encoding="utf-8",
+    )
+    msgs = [
+        {"firm_id": "f1", "to_email": "blocked@ok.com", "subject": "S1", "body": "B1"},
+        {"firm_id": "f2", "to_email": "ceo@optout-firm.com", "subject": "S2", "body": "B2"},
+        {"firm_id": "f3", "to_email": "allowed@ok.com", "subject": "S3", "body": "B3"},
+    ]
+    res = DispatchAgent(sent_log_path=tmp_path / "sent_s.json", suppression_path=supp_path).dispatch(
+        msgs, dry_run=False
+    )
+    assert res["sent"] == 1
+    assert res["skipped"] == 2
+    assert sent == ["allowed@ok.com"]
+

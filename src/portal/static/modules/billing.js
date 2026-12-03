@@ -111,7 +111,13 @@ export function setPlanCurrency(curr) {
     activeCurrency = curr;
     appState.setState({ activeCurrency: curr });
     const syms = { USD: '$', INR: '₹', EUR: '€', GBP: '£' };
-    updateCurrencyBadge(`${curr} (${syms[curr] || '$'}) · Auto-Resolved`);
+    updateCurrencyBadge(`${curr} (${syms[curr] || '$'}) · Manual Selection`);
+    document.querySelectorAll('#currency-switcher .currency-btn').forEach(btn => {
+        const isActive = btn.dataset.currency === curr;
+        btn.style.background = isActive ? 'rgba(255,90,31,0.18)' : 'transparent';
+        btn.style.color = isActive ? '#ffffff' : '#cbd5e1';
+        btn.style.fontWeight = isActive ? '700' : '500';
+    });
     renderPlans();
 }
 
@@ -256,10 +262,16 @@ export function renderPlans() {
         if (plan.key === 'business') {
             button.className = 'primary-button plan-cta-primary';
             button.textContent = activePlan ? 'Current Active Tier' : 'Request Fund Pilot Access';
-            button.title = 'Start 14-day PE / Fund Pilot or direct onboarding';
+            button.disabled = Boolean(activePlan);
+            button.title = activePlan ? 'Active subscription tier' : 'Start 14-day PE / Fund Pilot or direct onboarding';
             button.addEventListener('click', () => {
+                if (activePlan) return;
                 const { currentAccount } = appState.getState();
-                if (!currentAccount) {
+                const isGuest = Boolean(
+                    currentAccount && currentAccount.user &&
+                    (currentAccount.user.is_guest || (currentAccount.user.email || '').startsWith('guest_'))
+                );
+                if (!currentAccount || isGuest) {
                     showAuthPanel('register');
                     return;
                 }
@@ -267,18 +279,20 @@ export function renderPlans() {
             });
             actions.appendChild(button);
 
-            const altLink = document.createElement('a');
-            altLink.href = 'javascript:void(0)';
-            altLink.className = 'plan-secondary-link';
-            altLink.style.cssText = 'display:block; text-align:center; font-size:12px; color:var(--text-secondary); margin-top:12px; text-decoration:none; cursor:pointer; transition:color 0.15s ease;';
-            altLink.textContent = 'or Instant Corporate Card Checkout →';
-            altLink.addEventListener('mouseenter', () => { altLink.style.color = '#ffffff'; });
-            altLink.addEventListener('mouseleave', () => { altLink.style.color = 'var(--text-secondary)'; });
-            altLink.addEventListener('click', (e) => {
-                e.preventDefault();
-                startCheckout(plan.key);
-            });
-            actions.appendChild(altLink);
+            if (!activePlan) {
+                const altLink = document.createElement('a');
+                altLink.href = 'javascript:void(0)';
+                altLink.className = 'plan-secondary-link';
+                altLink.style.cssText = 'display:block; text-align:center; font-size:12px; color:var(--text-secondary); margin-top:12px; text-decoration:none; cursor:pointer; transition:color 0.15s ease;';
+                altLink.textContent = 'or Instant Corporate Card Checkout →';
+                altLink.addEventListener('mouseenter', () => { altLink.style.color = '#ffffff'; });
+                altLink.addEventListener('mouseleave', () => { altLink.style.color = 'var(--text-secondary)'; });
+                altLink.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    startCheckout(plan.key);
+                });
+                actions.appendChild(altLink);
+            }
         } else if (plan.key === 'enterprise') {
             button.className = 'secondary-button plan-cta-secondary';
             button.textContent = activePlan ? 'Current Active Tier' : 'Request Sovereign Contract';
@@ -325,6 +339,20 @@ export async function startCheckout(planKey) {
         return;
     }
     try {
+        const currentPlanKey = currentAccount.plan && currentAccount.plan.key;
+        if (currentPlanKey && !['free', 'free_trial'].includes(currentPlanKey) && currentPlanKey !== planKey) {
+            const upg = await apiRequest('/api/v1/billing/upgrade', {
+                method: 'POST',
+                headers: csrfHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ plan_key: planKey })
+            });
+            if (!upg.requires_checkout) {
+                showToast(upg.message || `Upgraded to ${planKey.toUpperCase()}!`, 'success');
+                await refreshAccount();
+                renderPlans();
+                return;
+            }
+        }
         if (activeCurrency !== 'INR') {
             // Global rail: Stripe Checkout for USD, EUR, GBP
             const data = await apiRequest('/api/v1/billing/stripe/checkout', {
@@ -1025,7 +1053,30 @@ export async function submitEnterpriseQuote(e) {
     }
 }
 
+export async function openBillingPortal() {
+    try {
+        const data = await apiRequest('/api/v1/billing/stripe/portal', {
+            method: 'POST',
+            headers: csrfHeaders()
+        });
+        if (data && data.portal_url) {
+            window.location.href = data.portal_url;
+        }
+    } catch (error) {
+        showToast(error.message || 'Could not open billing portal.', 'error');
+    }
+}
+
 export function initBilling() {
+    const manageBillingBtn = document.getElementById('manage-billing');
+    if (manageBillingBtn) manageBillingBtn.addEventListener('click', openBillingPortal);
+
+    document.querySelectorAll('#currency-switcher .currency-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (btn.dataset.currency) setPlanCurrency(btn.dataset.currency);
+        });
+    });
+
     const refreshErpBtn = document.getElementById('btn-refresh-erp');
     if (refreshErpBtn) refreshErpBtn.addEventListener('click', refreshERPProviders);
 
