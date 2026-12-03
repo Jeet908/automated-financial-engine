@@ -71,13 +71,15 @@ def _create_test_user(db, email: str, plan_key: str = "free") -> User:
     return user
 
 
-def test_currency_routed_checkout_stripe_and_razorpay():
+def test_currency_routed_checkout_stripe_and_razorpay(monkeypatch):
     """
     Verify Stripe checkout session creation for USD/EUR/GBP,
     input validation, customer portal session, and catalog currency pricing.
     """
     init_database()
     client = TestClient(app)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("SMTP_FROM", raising=False)
 
     with database.SessionLocal() as db:
         user = _create_test_user(db, "stripe_buyer@enterprise.com", plan_key="free")
@@ -159,7 +161,7 @@ def test_currency_routed_checkout_stripe_and_razorpay():
         assert "portal_url" in portal_resp
 
 
-def test_stripe_webhook_processing_and_idempotency():
+def test_stripe_webhook_processing_and_idempotency(monkeypatch):
     """
     Verify Stripe webhook event handling:
     1. checkout.session.completed activates subscription
@@ -169,6 +171,8 @@ def test_stripe_webhook_processing_and_idempotency():
     """
     init_database()
     client = TestClient(app)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("SMTP_FROM", raising=False)
 
     with database.SessionLocal() as db:
         user = _create_test_user(db, "stripe_webhook_user@enterprise.com", plan_key="free")
@@ -242,7 +246,7 @@ def test_stripe_webhook_processing_and_idempotency():
         assert sub.status == "cancelled"
 
 
-def test_enterprise_saml_sso_flow_and_provisioning():
+def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
     """
     Verify SAML 2.0 Service Provider (SP) metadata generation,
     AuthnRequest redirect to IdP SSO URL, assertion processing,
@@ -250,6 +254,8 @@ def test_enterprise_saml_sso_flow_and_provisioning():
     """
     init_database()
     client = TestClient(app)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("SMTP_FROM", raising=False)
 
     org_slug = f"acme-{uuid.uuid4().hex[:6]}"
     tenant_id = f"tenant_{uuid.uuid4().hex[:8]}"
@@ -361,7 +367,7 @@ def test_enterprise_saml_sso_flow_and_provisioning():
     assert unauth_resp.status_code == 403
 
 
-def test_frictionless_guest_1_valuation_and_401_limit():
+def test_frictionless_guest_1_valuation_and_401_limit(monkeypatch):
     """
     Verify 1-run guest valuation without registration:
     - 1st call without credentials succeeds (HTTP 202).
@@ -371,6 +377,8 @@ def test_frictionless_guest_1_valuation_and_401_limit():
 
     init_database()
     client = TestClient(app)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("SMTP_FROM", raising=False)
 
     with patch("src.portal.jobs._run_live_job_fallback"):
         # 1st run as anonymous guest
@@ -483,13 +491,15 @@ def test_tier_gating_feature_matrix_and_403_rejection():
         require_plan_feature("white_label_export", db, ent_user)
 
 
-def test_health_endpoint_monetization_features():
+def test_health_endpoint_monetization_features(monkeypatch):
     """
     Verify GET /api/v1/health reports status: online and monetization features:
     stripe, razorpay, google_sign_in, and saml_sso.
     """
     init_database()
     client = TestClient(app)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("SMTP_FROM", raising=False)
 
     resp = client.get("/api/v1/health")
     assert resp.status_code == 200
@@ -513,6 +523,8 @@ def test_recurring_billing_cancel_and_webhook_renewal(monkeypatch):
     """
     init_database()
     client = TestClient(app)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("SMTP_FROM", raising=False)
 
     with database.SessionLocal() as db:
         user = _create_test_user(db, "recurring_life@enterprise.com", plan_key="pro")
@@ -608,6 +620,8 @@ def test_recurring_billing_cancel_and_webhook_renewal(monkeypatch):
 def test_self_serve_plan_upgrade_and_account_summary_fields(monkeypatch):
     init_database()
     client = TestClient(app)
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    monkeypatch.delenv("SMTP_FROM", raising=False)
 
     monkeypatch.setenv("APP_ENV", "development")
     reg_email = f"upgrade_{uuid.uuid4().hex[:8]}@enterprise.com"

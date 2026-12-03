@@ -576,7 +576,7 @@ async function bootstrap() {
         console.error('[MarketLens Portal] Bootstrap initialization notice:', err);
     }
 
-    console.log('[MarketLens Analytics] Terminal interactive controllers armed and ready.');
+    console.log('[ValuCore] Terminal interactive controllers armed and ready.');
 }
 
 if (document.readyState === 'loading') {

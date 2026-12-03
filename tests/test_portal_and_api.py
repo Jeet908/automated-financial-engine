@@ -19,7 +19,7 @@ def test_portal_routes():
     r1 = client.get("/")
     assert r1.status_code == 200
     assert "text/html" in r1.headers.get("content-type", "")
-    assert "MarketLens Analytics" in r1.text
+    assert "ValuCore" in r1.text
     assert "/api/v1/model/generate-pack" in r1.text
 
     # GET /portal

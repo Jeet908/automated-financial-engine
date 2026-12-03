@@ -1,0 +1,280 @@
+{
+  "metadata": {
+    "name": "McDonald's Corporation",
+    "ticker": "MCD",
+    "industry": "Restaurants",
+    "currency": "USD",
+    "currency_unit": "USD billion",
+    "shares_unit": "billion",
+    "historical_years": [
+      "FY22A",
+      "FY23A",
+      "FY24A",
+      "FY25A"
+    ],
+    "projection_years": [
+      "FY26E",
+      "FY27E",
+      "FY28E",
+      "FY29E",
+      "FY30E"
+    ],
+    "description": "Live Yahoo Finance annual statements and quote for McDonald's Corporation (NYQ); other assets and liabilities are aggregated to fit the engine's simplified schema."
+  },
+  "historicals": {
+    "revenue": [
+      23.182,
+      25.495,
+      25.92,
+      26.885
+    ],
+    "cogs": [
+      9.975,
+      10.931,
+      11.21,
+      11.451
+    ],
+    "employee_costs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "other_expenses": [
+      3.805,
+      2.299,
+      2.413,
+      2.498
+    ],
+    "depreciation": [
+      0.37,
+      0.382,
+      0.447,
+      0.457
+    ],
+    "interest": [
+      1.207,
+      1.361,
+      1.506,
+      1.582
+    ],
+    "tax": [
+      1.648,
+      2.053,
+      2.121,
+      2.334
+    ],
+    "dividends": [
+      4.168,
+      4.533,
+      4.87,
+      5.115
+    ],
+    "cash": [
+      2.5838,
+      4.579,
+      1.085,
+      0.774
+    ],
+    "receivables": [
+      2.115,
+      2.488,
+      2.383,
+      2.466
+    ],
+    "inventory": [
+      0.052,
+      0.053,
+      0.056,
+      0.061
+    ],
+    "net_fixed_assets": [
+      45.6848,
+      49.027,
+      51.658,
+      56.214
+    ],
+    "payables": [
+      7.74,
+      7.763,
+      7.031,
+      6.492
+    ],
+    "debt": [
+      48.699,
+      53.091,
+      51.948,
+      54.814
+    ],
+    "share_capital": [
+      0.0166,
+      0.017,
+      0.017,
+      0.017
+    ],
+    "retained_earnings": [
+      -6.019999999999996,
+      -4.724000000000004,
+      -3.814,
+      -1.8079999999999998
+    ],
+    "reported_net_ppe": [
+      36.3393,
+      38.421,
+      38.634,
+      42.847
+    ],
+    "reported_accounts_payable": [
+      0.9802,
+      1.103,
+      1.029,
+      1.149
+    ],
+    "total_assets": [
+      50.4356,
+      56.147,
+      55.182,
+      59.515
+    ],
+    "total_liabilities": [
+      56.439,
+      60.854,
+      58.979,
+      61.306
+    ],
+    "total_equity": [
+      -6.0034,
+      -4.707,
+      -3.797,
+      -1.791
+    ],
+    "capex": [
+      1.899,
+      2.357,
+      2.775,
+      3.365
+    ],
+    "operating_cash_flow": [
+      7.387,
+      9.612,
+      9.447,
+      10.551
+    ],
+    "investing_cash_flow": [
+      -2.678,
+      -3.185,
+      -5.346,
+      -3.822
+    ],
+    "financing_cash_flow": [
+      -6.58,
+      -4.374,
+      -7.495,
+      -7.125
+    ],
+    "reported_net_income": [
+      6.177,
+      8.469,
+      8.223,
+      8.563
+    ]
+  },
+  "assumptions": {
+    "revenue_growth": [
+      0.0487,
+      0.0451,
+      0.041,
+      0.0369,
+      0.0333
+    ],
+    "cogs_pct_revenue": null,
+    "employee_pct_revenue": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "other_opex_pct_revenue": [
+      0.1085,
+      0.1085,
+      0.1085,
+      0.1085,
+      0.1085
+    ],
+    "receivable_days": [
+      34.0,
+      34.0,
+      34.0,
+      34.0,
+      34.0
+    ],
+    "inventory_days": [
+      1.9,
+      1.9,
+      1.9,
+      1.9,
+      1.9
+    ],
+    "payable_days": [
+      243.2,
+      243.2,
+      243.2,
+      243.2,
+      243.2
+    ],
+    "capex_pct_revenue": [
+      0.1024,
+      0.1024,
+      0.1024,
+      0.1024,
+      0.1024
+    ],
+    "depreciation_pct_opening_nb": [
+      0.0088,
+      0.0088,
+      0.0088,
+      0.0088,
+      0.0088
+    ],
+    "interest_rate": [
+      0.0289,
+      0.0289,
+      0.0289,
+      0.0289,
+      0.0289
+    ],
+    "debt_repayment": [
+      10.9628,
+      10.9628,
+      10.9628,
+      10.9628,
+      10.9628
+    ],
+    "tax_rate": [
+      0.2142,
+      0.2142,
+      0.2142,
+      0.2142,
+      0.2142
+    ],
+    "dividend_payout": [
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25
+    ]
+  },
+  "valuation_inputs": {
+    "risk_free_rate": 0.044,
+    "beta": 0.431,
+    "equity_risk_premium": 0.055,
+    "pretax_cost_of_debt": 0.085,
+    "debt_weight": 0.21799542652476955,
+    "terminal_growth_rate": 0.04,
+    "shares_outstanding": 0.705784744,
+    "exit_multiple_ev_ebitda": 25.0,
+    "current_market_price": 278.6
+  }
+}

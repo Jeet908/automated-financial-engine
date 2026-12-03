@@ -1,0 +1,185 @@
+{
+  "ticker": "MCD",
+  "name": "McDonald's Corporation",
+  "currency": "USD",
+  "currency_unit": "USD billion",
+  "shares_unit": "billion",
+  "exchange": "NYQ",
+  "industry": "Restaurants",
+  "shares_outstanding": 0.705784744,
+  "current_market_price": 278.6,
+  "beta": 0.431,
+  "risk_free_rate": 0.044,
+  "equity_risk_premium": 0.055,
+  "terminal_growth_rate": 0.04,
+  "exit_multiple_ev_ebitda": 25.0,
+  "debt_weight": 0.05,
+  "years": [
+    "FY22A",
+    "FY23A",
+    "FY24A",
+    "FY25A"
+  ],
+  "historicals": {
+    "revenue": [
+      23.182,
+      25.495,
+      25.92,
+      26.885
+    ],
+    "cogs": [
+      9.975,
+      10.931,
+      11.21,
+      11.451
+    ],
+    "employee_costs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "other_expenses": [
+      3.805,
+      2.299,
+      2.413,
+      2.498
+    ],
+    "depreciation": [
+      0.37,
+      0.382,
+      0.447,
+      0.457
+    ],
+    "interest": [
+      1.207,
+      1.361,
+      1.506,
+      1.582
+    ],
+    "tax": [
+      1.648,
+      2.053,
+      2.121,
+      2.334
+    ],
+    "dividends": [
+      4.168,
+      4.533,
+      4.87,
+      5.115
+    ],
+    "cash": [
+      2.5838,
+      4.579,
+      1.085,
+      0.774
+    ],
+    "receivables": [
+      2.115,
+      2.488,
+      2.383,
+      2.466
+    ],
+    "inventory": [
+      0.052,
+      0.053,
+      0.056,
+      0.061
+    ],
+    "net_fixed_assets": [
+      45.6848,
+      49.027,
+      51.658,
+      56.214
+    ],
+    "payables": [
+      7.74,
+      7.763,
+      7.031,
+      6.492
+    ],
+    "debt": [
+      48.699,
+      53.091,
+      51.948,
+      54.814
+    ],
+    "share_capital": [
+      0.0166,
+      0.017,
+      0.017,
+      0.017
+    ],
+    "retained_earnings": [
+      -6.019999999999996,
+      -4.724000000000004,
+      -3.814,
+      -1.8079999999999998
+    ],
+    "reported_net_ppe": [
+      36.3393,
+      38.421,
+      38.634,
+      42.847
+    ],
+    "reported_accounts_payable": [
+      0.9802,
+      1.103,
+      1.029,
+      1.149
+    ],
+    "total_assets": [
+      50.4356,
+      56.147,
+      55.182,
+      59.515
+    ],
+    "total_liabilities": [
+      56.439,
+      60.854,
+      58.979,
+      61.306
+    ],
+    "total_equity": [
+      -6.0034,
+      -4.707,
+      -3.797,
+      -1.791
+    ],
+    "capex": [
+      1.899,
+      2.357,
+      2.775,
+      3.365
+    ],
+    "operating_cash_flow": [
+      7.387,
+      9.612,
+      9.447,
+      10.551
+    ],
+    "investing_cash_flow": [
+      -2.678,
+      -3.185,
+      -5.346,
+      -3.822
+    ],
+    "financing_cash_flow": [
+      -6.58,
+      -4.374,
+      -7.495,
+      -7.125
+    ],
+    "reported_net_income": [
+      6.177,
+      8.469,
+      8.223,
+      8.563
+    ]
+  },
+  "sector": "Consumer Cyclical",
+  "market_cap": 196.631642112,
+  "data_source": "Yahoo Finance annual statements and current quote",
+  "_cached_epoch": 1796298234.8725736
+}

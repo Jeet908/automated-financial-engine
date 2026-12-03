@@ -87,7 +87,7 @@ DOWNLOAD INSTITUTIONAL ARTIFACTS:
 All calculations have passed 6/6 structural accounting invariant gates with Max Discrepancy: 0.000000e+00.
 
 Sincerely,
-MarketLens Autonomous Financial Intelligence
+ValuCore Autonomous Financial Intelligence
 """
     try:
         send_email(recipient, subject, body)

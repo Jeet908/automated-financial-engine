@@ -257,7 +257,7 @@ async def create_checkout(
             return {
                 "key_id": key_id,
                 "subscription_id": current_subscription.provider_subscription_id,
-                "name": "MarketLens Analytics",
+                "name": "ValuCore",
                 "description": f"{plan['name']} monthly subscription",
                 "plan_key": payload.plan_key,
                 "amount_paise": plan["price_paise"],

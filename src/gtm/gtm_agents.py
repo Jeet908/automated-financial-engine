@@ -143,7 +143,7 @@ class OutreachComposerAgent:
             subject = f"{err_str} plug check on one anonymized {firm.name} trial balance"
             body = (
                 f"Hi {firm.decision_maker_title} team at {firm.name},\n\n"
-                f"For {firm.segment} mandates ({firm.pain_angle}), MarketLens Analytics converts raw "
+                f"For {firm.segment} mandates ({firm.pain_angle}), ValuCore converts raw "
                 f"TallyPrime, Zoho Books, QBO, Xero, or NetSuite trial balances into a synchronized "
                 f"8-tab live-formula Excel (.xlsx), 2-page vector PDF, 8-slide PPTX, and IC Memo in <30s.\n\n"
                 f"Verified Baseline Proof:\n"
@@ -153,7 +153,7 @@ class OutreachComposerAgent:
                 f"Complimentary Benchmark Offer: Reply with one anonymized .xlsx trial balance (company name removed) "
                 f"and we will return the full 4-file pack within 24 hours—or test 1 free run at {app_url}.\n\n"
                 f"To opt out of future notes, simply reply with 'unsubscribe'.\n\n"
-                f"Regards,\nMarketLens Analytics Team"
+                f"Regards,\nValuCore Team"
             )
             messages.append(
                 {
@@ -332,7 +332,7 @@ def run_gtm_pipeline(
     sent_log_path: Path = DEFAULT_SENT_LOG_PATH,
     suppression_path: Optional[Path] = DEFAULT_SUPPRESSION_PATH,
     suppressed_emails: Optional[set[str]] = None,
-    app_url: str = "https://automated-financial-engine-production.up.railway.app",
+    app_url: str = "https://valucore.up.railway.app",
     dry_run: bool = True,
 ) -> Dict[str, Any]:
     """Execute the 4-agent GTM pipeline end-to-end."""

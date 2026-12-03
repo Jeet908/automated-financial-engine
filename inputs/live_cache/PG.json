@@ -1,0 +1,185 @@
+{
+  "ticker": "PG",
+  "name": "The Procter & Gamble Company",
+  "currency": "USD",
+  "currency_unit": "USD billion",
+  "shares_unit": "billion",
+  "exchange": "NYQ",
+  "industry": "Household & Personal Products",
+  "shares_outstanding": 2.317783143,
+  "current_market_price": 172.86,
+  "beta": 0.361,
+  "risk_free_rate": 0.068,
+  "equity_risk_premium": 0.065,
+  "terminal_growth_rate": 0.055,
+  "exit_multiple_ev_ebitda": 26.0,
+  "debt_weight": 0.1,
+  "years": [
+    "FY23A",
+    "FY24A",
+    "FY25A",
+    "FY26A"
+  ],
+  "historicals": {
+    "revenue": [
+      82.006,
+      84.039,
+      84.284,
+      87.032
+    ],
+    "cogs": [
+      42.76,
+      40.848,
+      41.164,
+      43.362
+    ],
+    "employee_costs": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "other_expenses": [
+      17.79,
+      20.988,
+      19.582,
+      19.646
+    ],
+    "depreciation": [
+      2.714,
+      2.896,
+      2.847,
+      3.16
+    ],
+    "interest": [
+      0.756,
+      0.925,
+      0.907,
+      0.877
+    ],
+    "tax": [
+      3.615,
+      3.787,
+      4.102,
+      4.233
+    ],
+    "dividends": [
+      8.999,
+      9.312,
+      9.872,
+      10.232
+    ],
+    "cash": [
+      8.246,
+      9.482,
+      9.556,
+      9.942
+    ],
+    "receivables": [
+      5.471,
+      6.118,
+      6.185,
+      6.056
+    ],
+    "inventory": [
+      7.073,
+      7.016,
+      7.551,
+      8.17
+    ],
+    "net_fixed_assets": [
+      100.03899999999999,
+      99.754,
+      101.939,
+      102.35300000000001
+    ],
+    "payables": [
+      38.34,
+      38.443,
+      37.484,
+      37.184
+    ],
+    "debt": [
+      35.424,
+      33.369,
+      35.463,
+      35.026
+    ],
+    "share_capital": [
+      4.009,
+      4.009,
+      4.009,
+      4.009
+    ],
+    "retained_earnings": [
+      43.05599999999998,
+      46.54900000000001,
+      48.27499999999999,
+      50.30199999999999
+    ],
+    "reported_net_ppe": [
+      21.909,
+      22.152,
+      23.897,
+      25.36
+    ],
+    "reported_accounts_payable": [
+      14.598,
+      15.364,
+      15.227,
+      16.306
+    ],
+    "total_assets": [
+      120.829,
+      122.37,
+      125.231,
+      126.521
+    ],
+    "total_liabilities": [
+      73.764,
+      71.812,
+      72.947,
+      72.21
+    ],
+    "total_equity": [
+      47.065,
+      50.558,
+      52.284,
+      54.311
+    ],
+    "capex": [
+      3.062,
+      3.322,
+      3.773,
+      4.409
+    ],
+    "operating_cash_flow": [
+      16.848,
+      19.846,
+      17.817,
+      19.556
+    ],
+    "investing_cash_flow": [
+      -3.5,
+      -3.504,
+      -3.818,
+      -4.624
+    ],
+    "financing_cash_flow": [
+      -12.146,
+      -14.855,
+      -14.036,
+      -14.46
+    ],
+    "reported_net_income": [
+      14.371,
+      14.595,
+      15.682,
+      15.754
+    ]
+  },
+  "sector": "Consumer Defensive",
+  "market_cap": 400.651976704,
+  "data_source": "Yahoo Finance annual statements and current quote",
+  "_cached_epoch": 1795891490.7110896
+}

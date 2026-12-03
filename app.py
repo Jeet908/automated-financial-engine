@@ -32,7 +32,7 @@ is_production = (
 )
 
 app = FastAPI(
-    title="MarketLens Analytics",
+    title="ValuCore",
     description="Deterministic financial modeling, institutional company valuation, and subscription management.",
     version="2.0.0",
     docs_url=None if is_production else "/docs",
@@ -297,16 +297,16 @@ async def health_security_watchdog(request: Request):
 
 
 def _legal_page(title: str, paragraphs: list[str]) -> str:
-    legal_name = html.escape(os.environ.get("PUBLIC_LEGAL_NAME", "MarketLens Analytics"))
+    legal_name = html.escape(os.environ.get("PUBLIC_LEGAL_NAME", "ValuCore"))
     contact = html.escape(os.environ.get("PUBLIC_SUPPORT_EMAIL", "Support contact not configured"))
     contact_markup = f'<a href="mailto:{contact}">{contact}</a>' if "@" in contact else contact
     content = "".join(f"<p>{html.escape(paragraph)}</p>" for paragraph in paragraphs)
     return (
         "<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' "
         "content='width=device-width, initial-scale=1'><title>"
-        f"{html.escape(title)} | MarketLens</title><body style='max-width:760px;margin:4rem auto;"
+        f"{html.escape(title)} | ValuCore</title><body style='max-width:760px;margin:4rem auto;"
         "padding:0 1.25rem;font:16px/1.6 system-ui;color:#17212b'>"
-        f"<p><a href='/'>MarketLens</a></p><h1>{html.escape(title)}</h1>"
+        f"<p><a href='/'>ValuCore</a></p><h1>{html.escape(title)}</h1>"
         f"<p>Service operator: {legal_name}. Contact: {contact_markup}.</p>"
         f"{content}</body></html>"
     )
@@ -317,7 +317,7 @@ async def terms_of_service():
     return _legal_page(
         "Terms of Service",
         [
-            "MarketLens provides financial modeling tools and automated analysis for informational purposes only. It is not investment, legal, tax, or accounting advice, and it does not recommend buying or selling securities.",
+            "ValuCore provides financial modeling tools and automated analysis for informational purposes only. It is not investment, legal, tax, or accounting advice, and it does not recommend buying or selling securities.",
             "Market data and uploaded financial information may be incomplete, delayed, incorrectly classified, or otherwise inaccurate. You are responsible for reviewing source data, assumptions, calculations, and outputs before relying on them.",
             "Paid subscriptions renew according to the plan and payment-provider terms shown at checkout. You may request cancellation from your account; access remains subject to the paid period and plan limits shown in the service.",
             "Before accepting paid customers, the operator must complete the business identity, governing-law, tax, refund, complaint, liability, and consumer-rights terms applicable to its markets.",
@@ -330,8 +330,8 @@ async def privacy_notice():
     return _legal_page(
         "Privacy Notice",
         [
-            "MarketLens stores account details, subscription state, usage records, uploaded financial files, and generated reports to operate the service. These materials are private to the account that created them.",
-            "Payment details are handled by the selected payment provider; MarketLens does not request or store card numbers or payment credentials.",
+            "ValuCore stores account details, subscription state, usage records, uploaded financial files, and generated reports to operate the service. These materials are private to the account that created them.",
+            "Payment details are handled by the selected payment provider; ValuCore does not request or store card numbers or payment credentials.",
             "Before public launch, the operator must publish its retention period, deletion process, subprocessors, international-transfer terms, and jurisdiction-specific privacy disclosures.",
         ],
     )

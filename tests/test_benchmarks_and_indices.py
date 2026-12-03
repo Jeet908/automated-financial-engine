@@ -165,7 +165,7 @@ def test_public_indices_html_pages_and_cors():
     portal_resp = client.get("/indices", follow_redirects=True)
     assert portal_resp.status_code == 200
     assert "6-Gate Mathematical Verification" in portal_resp.text
-    assert "MarketLens" in portal_resp.text
+    assert "ValuCore" in portal_resp.text
 
     # 6. CORS verification on /api/v1/public/indices
     cors_origin = "https://www.marketlensanalytics.in"

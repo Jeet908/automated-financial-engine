@@ -111,11 +111,11 @@ def _token_is_expired(token: EmailToken) -> bool:
 
 def _send_token_email(request: Request, user: User, token: str, purpose: str) -> None:
     if purpose == "verify_email":
-        subject = "Verify your MarketLens email"
+        subject = "Verify your ValuCore email"
         link = f"{_public_base_url(request)}/?verify_email={token}"
         body = f"Confirm your email address using this link. It expires in 24 hours:\n\n{link}\n"
     else:
-        subject = "Reset your MarketLens password"
+        subject = "Reset your ValuCore password"
         link = f"{_public_base_url(request)}/?reset_password={token}"
         body = f"Reset your password using this link. It expires in 24 hours:\n\n{link}\n"
     send_email(user.email, subject, body)
@@ -164,7 +164,7 @@ def register(
         summary = account_summary(db, user)
         summary["csrf_token"] = request.session["csrf_token"]
         summary["status"] = "accepted"
-        summary["message"] = "Account created and signed in successfully. Welcome to MarketLens!"
+        summary["message"] = "Account created and signed in successfully. Welcome to ValuCore!"
         return summary
 
     _public_base_url(request)
