@@ -712,15 +712,12 @@ class LiveWebScraper:
             result["data_source"] = "Sector-Calibrated Benchmark Fallback"
             return result
 
-        usd_to_local_unit = {
-            "INR": 8400.0,  # 1 USD B ≈ 8,400 INR crore
-            "USD": 1.0,
-            "EUR": 0.94,
-            "GBP": 0.79,
-            "CHF": 0.88,
-        }
+        from src.datalake.fx_service import get_fx_to_usd
         curr = str(template_candidate.get("currency", "USD")).upper()
-        target_mcap_local = float(champ["market_cap_usd"]) * usd_to_local_unit.get(curr, 1.0)
+        fx_to_usd = get_fx_to_usd(curr)
+        # 1 USD B in local reporting units (INR is in Crores = 10M, others in Billions = 1B)
+        local_per_usd_b = (100.0 / fx_to_usd) if curr == "INR" else (1.0 / fx_to_usd if fx_to_usd > 0 else 1.0)
+        target_mcap_local = float(champ["market_cap_usd"]) * local_per_usd_b
         template_mcap_local = max(
             1.0,
             float(template_candidate.get("current_market_price", 100.0))
@@ -896,7 +893,13 @@ class LiveWebScraper:
                         return float(value)
             return default
 
-        currency = str(info.get("currency") or ("INR" if ticker_symbol.endswith(".NS") else "USD")).upper()
+        raw_trade_curr = str(info.get("currency") or ("INR" if ticker_symbol.endswith(".NS") else "USD")).strip()
+        is_gbp_pence = raw_trade_curr in {"GBp", "GBX"}
+        trade_currency = "GBP" if is_gbp_pence else raw_trade_curr.upper()
+        fin_currency = str(info.get("financialCurrency") or trade_currency).strip().upper()
+        if fin_currency in {"GBP_PENCE", "GBPENCE"}:
+            fin_currency = "GBP"
+        currency = fin_currency or trade_currency
         scale = 1e7 if currency == "INR" else 1e9
         histories: Dict[str, List[float]] = {
             key: [] for key in (
@@ -1029,6 +1032,21 @@ class LiveWebScraper:
         if not current_price or not shares_outstanding or not market_cap:
             raise ValueError("live quote, shares outstanding, or market capitalization is unavailable")
 
+        current_price = float(current_price)
+        market_cap = float(market_cap)
+        if is_gbp_pence:
+            current_price = current_price / 100.0
+
+        # Align trading currency (e.g. USD ADR or GBP) with statement financialCurrency (e.g. TWD, DKK, EUR)
+        if trade_currency != currency:
+            from src.datalake.fx_service import get_fx_to_usd
+            fx_trade = get_fx_to_usd(trade_currency)
+            fx_fin = get_fx_to_usd(currency)
+            if fx_trade > 0 and fx_fin > 0:
+                conv = fx_trade / fx_fin
+                current_price = current_price * conv
+                market_cap = market_cap * conv
+
         ticker_exchange = "NSE" if ticker_symbol.endswith(".NS") else str(info.get("exchange") or "NASDAQ")
         beta = info.get("beta")
         beta = float(beta) if beta is not None and math.isfinite(float(beta)) else float(candidate.get("beta", 1.0))
@@ -1102,6 +1120,27 @@ class LiveWebScraper:
         debt_weight = max(0.01, min(0.35, debt_weight))
         is_usd = str(c.get("currency", "USD")).upper() == "USD"
 
+        curr_code = str(c.get("currency", "USD")).upper()
+        capm_defaults = {
+            "USD": (0.042, 0.048, 0.025),
+            "INR": (0.068, 0.060, 0.045),
+            "EUR": (0.024, 0.052, 0.020),
+            "GBP": (0.0425, 0.052, 0.022),
+            "CHF": (0.0065, 0.048, 0.015),
+            "JPY": (0.0105, 0.052, 0.012),
+            "CAD": (0.033, 0.049, 0.022),
+            "AUD": (0.043, 0.050, 0.025),
+            "SGD": (0.029, 0.050, 0.022),
+            "HKD": (0.037, 0.055, 0.025),
+            "CNY": (0.021, 0.062, 0.032),
+            "TWD": (0.016, 0.054, 0.022),
+            "KRW": (0.030, 0.056, 0.022),
+            "DKK": (0.023, 0.050, 0.020),
+            "SAR": (0.046, 0.056, 0.028),
+            "AED": (0.045, 0.055, 0.028),
+            "BRL": (0.115, 0.075, 0.040),
+        }
+        def_rf, def_erp, def_tgr = capm_defaults.get(curr_code, (0.042, 0.052, 0.025))
         return {
             "metadata": {
                 "name": c["name"],
@@ -1134,12 +1173,12 @@ class LiveWebScraper:
                 "dividend_payout": [0.25] * 5
             },
             "valuation_inputs": {
-                "risk_free_rate": c.get("risk_free_rate", 0.042 if is_usd else 0.068),
+                "risk_free_rate": c.get("risk_free_rate", def_rf),
                 "beta": c.get("beta", 1.0),
-                "equity_risk_premium": c.get("equity_risk_premium", 0.055),
-                "pretax_cost_of_debt": 0.085,
+                "equity_risk_premium": c.get("equity_risk_premium", def_erp),
+                "pretax_cost_of_debt": round(def_rf + 0.022, 4),
                 "debt_weight": debt_weight,
-                "terminal_growth_rate": c.get("terminal_growth_rate", 0.03 if is_usd else 0.045),
+                "terminal_growth_rate": c.get("terminal_growth_rate", def_tgr),
                 "shares_outstanding": c.get("shares_outstanding", 1.0),
                 "exit_multiple_ev_ebitda": c.get("exit_multiple_ev_ebitda", 14.0),
                 "current_market_price": c.get("current_market_price", 0.0)

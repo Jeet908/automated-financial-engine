@@ -434,11 +434,18 @@ export function renderLiveDashboard(data) {
     const files = data.files || {};
     const audit = data.accounting_audit || {};
     const monteCarlo = data.monte_carlo || {};
-    const symbol = company.currency === 'INR' ? '₹' : (company.currency === 'USD' ? '$' : `${company.currency || ''} `);
-    const unit = company.currency === 'INR' ? 'Cr' : 'B';
+    const currCode = String(company.currency || 'USD').toUpperCase();
+    const CURR_SYMBOLS = {
+        INR: '₹', USD: '$', EUR: '€', GBP: '£', JPY: '¥', CNY: 'CN¥',
+        CHF: 'CHF ', HKD: 'HK$', SGD: 'S$', AUD: 'A$', CAD: 'C$',
+        KRW: '₩', TWD: 'NT$', DKK: 'kr ', SEK: 'kr ', SAR: 'SAR ', AED: 'AED ', BRL: 'R$',
+    };
+    const symbol = CURR_SYMBOLS[currCode] || `${currCode} `;
+    const unit = currCode === 'INR' ? 'Cr' : 'B';
     const value = Number(company.fair_value_per_share || 0);
     const market = Number(company.current_market_price || 0);
     const upside = Number(company.upside_pct || 0);
+    const isPrivateBenchmark = market <= 0 || String(company.exchange || '').toLowerCase().includes('private');
 
     const resEntity = document.getElementById('res-entity');
     const resMeta = document.getElementById('res-meta');
@@ -456,8 +463,10 @@ export function renderLiveDashboard(data) {
 
     if (resEntity) resEntity.textContent = `${company.name || 'Company'} (${company.ticker || ''})`;
     if (resMeta) resMeta.textContent = `${company.industry || 'Public company'} · ${company.exchange || ''} · ${company.currency || ''} · Model output`;
-    if (valFairPrice) valFairPrice.textContent = `${symbol}${value.toFixed(2)}`;
-    if (valMarketComp) valMarketComp.textContent = `Market Price: ${symbol}${market.toFixed(2)} (${upside >= 0 ? '+' : ''}${upside.toFixed(2)}% modeled upside)`;
+    if (valFairPrice) valFairPrice.textContent = isPrivateBenchmark ? 'EV Only' : `${symbol}${value.toFixed(2)}`;
+    if (valMarketComp) valMarketComp.textContent = isPrivateBenchmark
+        ? 'Private Partnership Benchmark (No Public Share Price)'
+        : `Market Price: ${symbol}${market.toFixed(2)} (${upside >= 0 ? '+' : ''}${upside.toFixed(2)}% modeled upside)`;
     if (valEv) valEv.textContent = `${symbol}${Number(company.enterprise_value || 0).toLocaleString()} ${unit}`;
     if (valWaccTgr) valWaccTgr.textContent = `WACC: ${Number(company.wacc || 0).toFixed(2)}% · ${monteCarlo.iterations || 0} Monte Carlo iterations`;
     if (valEquity) valEquity.textContent = `${symbol}${Number(company.equity_value || 0).toLocaleString()} ${unit}`;

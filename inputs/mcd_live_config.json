@@ -268,9 +268,9 @@
   },
   "valuation_inputs": {
     "risk_free_rate": 0.044,
-    "beta": 0.431,
+    "beta": 0.399,
     "equity_risk_premium": 0.055,
-    "pretax_cost_of_debt": 0.085,
+    "pretax_cost_of_debt": 0.064,
     "debt_weight": 0.21653671603832186,
     "terminal_growth_rate": 0.04,
     "shares_outstanding": 0.705784744,
