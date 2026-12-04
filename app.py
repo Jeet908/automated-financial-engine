@@ -198,8 +198,9 @@ async def serve_favicon():
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
         '<rect width="32" height="32" rx="8" fill="#059669"/>'
-        '<text x="16" y="21" text-anchor="middle" font-family="system-ui,sans-serif" '
-        'font-size="14" font-weight="800" fill="#ffffff">VC</text></svg>'
+        '<path d="M9 10.5L16 22.5L23 10.5" fill="none" stroke="#ffffff" stroke-width="2.8" '
+        'stroke-linecap="round" stroke-linejoin="round"/>'
+        '<circle cx="16" cy="11" r="1.9" fill="#A7F3D0"/></svg>'
     )
     return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
