@@ -75,12 +75,14 @@ class EntityHydrator:
             g = float(prof.get("revenue_growth", 0.05))
             hist_revs = [round(base_rev / ((1 + g) ** 2), 2), round(base_rev / (1 + g), 2), round(base_rev, 2)]
 
-        ebit_m = float(prof.get("ebit_margin", 0.165))
+        ebit_m = float(prof.get("ebit_margin", 0.168))
         dso_days = float(prof.get("dso_days", 78.0))
         fy_end = int(prof.get("fiscal_year_end_month", 6))
 
-        employee_costs = [round(r * 0.56, 2) for r in hist_revs]
-        other_expenses = [round(r * (1.0 - 0.56 - ebit_m - 0.025), 2) for r in hist_revs]
+        # Direct engagement delivery costs (consulting/audit staff billable hours); zero physical inventory
+        cogs = [round(r * 0.38, 2) for r in hist_revs]
+        employee_costs = [round(r * 0.28, 2) for r in hist_revs]
+        other_expenses = [round(r * (1.0 - 0.38 - 0.28 - ebit_m - 0.025), 2) for r in hist_revs]
         depreciation = [round(r * 0.025, 2) for r in hist_revs]
         ebit = [round(r * ebit_m, 2) for r in hist_revs]
         interest = [round(r * 0.008, 2) for r in hist_revs]
@@ -92,18 +94,16 @@ class EntityHydrator:
         cash = [round(r * 0.10, 2) for r in hist_revs]
         receivables = [round(r * dso_days / 365.0, 2) for r in hist_revs]
         inventory = [0.0, 0.0, 0.0]  # Zero physical inventory in advisory partnerships
-        nfa = [round(r * 0.09, 2) for r in hist_revs]
-        other_assets = [round(r * 0.08, 2) for r in hist_revs]
-        payables = [round(r * 0.09, 2) for r in hist_revs]
+        nfa = [round(r * 0.17, 2) for r in hist_revs]
+        other_assets = [0.0, 0.0, 0.0]
+        payables = [round(r * 0.08, 2) for r in hist_revs]
         debt = [round(r * 0.11, 2) for r in hist_revs]
-        other_liab = [round(r * 0.07, 2) for r in hist_revs]
-        share_capital = [round(r * 0.04, 2) for r in hist_revs]
+        other_liab = [0.0, 0.0, 0.0]
+        share_capital = [round(r * 0.06, 2) for r in hist_revs]
         retained_earnings = []
-        for c, ar, nf, oa, ap, d, ol, sc in zip(
-            cash, receivables, nfa, other_assets, payables, debt, other_liab, share_capital
-        ):
-            ta = c + ar + nf + oa
-            retained_earnings.append(round(ta - (ap + d + ol + sc), 2))
+        for c, ar, nf, ap, d, sc in zip(cash, receivables, nfa, payables, debt, share_capital):
+            ta = c + ar + nf
+            retained_earnings.append(round(ta - (ap + d + sc), 2))
 
         capex = [round(r * 0.028, 2) for r in hist_revs]
 
@@ -125,7 +125,7 @@ class EntityHydrator:
             "sub_industry": entity.sub_industry,
             "years": ["FY23A", "FY24A", "FY25A"],
             "revenue": hist_revs,
-            "cogs": [0.0, 0.0, 0.0],
+            "cogs": cogs,
             "employee_costs": employee_costs,
             "other_expenses": other_expenses,
             "depreciation": depreciation,
@@ -158,16 +158,14 @@ class EntityHydrator:
         }
 
     def _hydrate_bank(self, entity: UniverseEntity, force_refresh: bool = False) -> tuple[Dict[str, Any], str, str]:
-        """Hydrates a Global Bank into bank_fi-compatible 3-statement + regulatory metrics."""
+        """Hydrates a Global Bank into mathematically balanced, ROE-calibrated 3-statement metrics."""
         prof = entity.bank_profile or {}
         rev = float(entity.annual_revenue_usd or 35.0)
-        # Convert USD B revenue into local reporting billions if non-USD
         from src.datalake.fx_service import get_fx_to_usd
 
         fx = get_fx_to_usd(entity.currency)
         local_rev = rev / fx if fx > 0 else rev
         if entity.currency == "INR":
-            # INR in Crores (1 USD B ~ 8400 Cr)
             local_rev = local_rev * 100.0
             unit_label = "INR Crores"
         else:
@@ -178,42 +176,69 @@ class EntityHydrator:
         cet1_pct = float(prof.get("cet1_pct", 13.5))
         credit_bps = float(prof.get("credit_cost_bps", 40.0))
         ldr_pct = float(prof.get("ldr_pct", 80.0))
-        roe_pct = float(prof.get("roe_pct", 13.5))
+        roe_pct = max(6.0, float(prof.get("roe_pct", 13.5)))
 
+        # Gross banking income = Interest Income + Non-Interest Income; Cost of Funds (cogs) ~ 44%
+        # Net Operating Income (Gross Profit) = NII + Fees (~56% of gross income)
         hist_revs = [round(local_rev * 0.88, 2), round(local_rev * 0.94, 2), round(local_rev, 2)]
-        # For banks, COGS is 0 (interest expense sits in NII / financing schedule)
-        cogs = [0.0, 0.0, 0.0]
-        employee_costs = [round(r * eff_ratio * 0.58, 2) for r in hist_revs]
-        other_expenses = [round(r * eff_ratio * 0.42, 2) for r in hist_revs]
-        depreciation = [round(r * 0.03, 2) for r in hist_revs]
-        interest = [round(r * 0.0, 2) for r in hist_revs]  # NII already netted in operating revenue
-        tax = [round(max(0.0, (r * (1 - eff_ratio) - r * 0.05) * 0.24), 2) for r in hist_revs]
-        pat = [round(r * (1 - eff_ratio) - d - t, 2) for r, d, t in zip(hist_revs, depreciation, tax)]
+        cost_of_funds_pct = 0.44
+        cogs = [round(r * cost_of_funds_pct, 2) for r in hist_revs]
+        net_op_inc = [r - c for r, c in zip(hist_revs, cogs)]
+        employee_costs = [round(noi * eff_ratio * 0.58, 2) for noi in net_op_inc]
+        other_expenses = [round(noi * eff_ratio * 0.42, 2) for noi in net_op_inc]
+        depreciation = [round(noi * 0.04, 2) for noi in net_op_inc]
+        interest = [round(noi * 0.02, 2) for noi in net_op_inc]  # Parent / wholesale debt interest
+        pbt = [noi - e - o - d - it for noi, e, o, d, it in zip(net_op_inc, employee_costs, other_expenses, depreciation, interest)]
+        tax = [round(max(0.0, p * 0.22), 2) for p in pbt]
+        pat = [round(p - t, 2) for p, t in zip(pbt, tax)]
         dividends = [round(max(0.0, p * 0.35), 2) for p in pat]
 
-        # Bank balance sheet scaling from ROE and Revenue
-        equity = [round(max(p / max(0.05, roe_pct / 100.0), r * 1.1), 2) for p, r in zip(pat, hist_revs)]
-        total_assets = [round(eq * 11.5, 2) for eq in equity]
-        cash = [round(ta * 0.14, 2) for ta in total_assets]
-        receivables = [round(ta * 0.52, 2) for ta in total_assets]  # Net Loans & Advances
+        # Capitalized Book Equity calibrated from ROE (Assets = Cash + Op AR + Earning/Fixed Assets)
+        equity = [round(max(p / (roe_pct / 100.0), r * 0.85), 2) for p, r in zip(pat, hist_revs)]
+        cash = [round(eq * 0.45, 2) for eq in equity]
+        receivables = [round(r * 0.06, 2) for r in hist_revs]  # Fee & clearing receivables
         inventory = [0.0, 0.0, 0.0]
-        nfa = [round(ta * 0.02, 2) for ta in total_assets]
-        other_assets = [round(ta - (c + ar + nf), 2) for ta, c, ar, nf in zip(total_assets, cash, receivables, nfa)]
+        payables = [round(r * 0.05, 2) for r in hist_revs]     # Operational clearing payables
+        # Non-deposit parent/senior debt (~25% of equity) so DCF Equity Bridge reflects true bank equity
+        debt = [round(eq * 0.25, 2) for eq in equity]
+        share_capital = [round(eq * 0.25, 2) for eq in equity]
+        retained_earnings = [round(eq * 0.75, 2) for eq in equity]
+        nfa = [round((eq + p + d) - (c + ar), 2) for eq, p, d, c, ar in zip(equity, payables, debt, cash, receivables)]
+        other_assets = [0.0, 0.0, 0.0]
+        other_liab = [0.0, 0.0, 0.0]
+        capex = [round(noi * 0.045, 2) for noi in net_op_inc]
 
-        deposits = [round(ar / max(0.4, ldr_pct / 100.0), 2) for ar in receivables]
-        wholesale_debt = [round(max(0.0, (ta - eq - dep) * 0.65), 2) for ta, eq, dep in zip(total_assets, equity, deposits)]
-        other_liab = [round(ta - eq - dep - wd, 2) for ta, eq, dep, wd in zip(total_assets, equity, deposits, wholesale_debt)]
-        payables = deposits  # Customer deposits mapped to funding liabilities slot
-        debt = wholesale_debt
-        share_capital = [round(eq * 0.22, 2) for eq in equity]
-        retained_earnings = [round(eq * 0.78, 2) for eq in equity]
-        capex = [round(r * 0.025, 2) for r in hist_revs]
-
+        # Attempt live quote from yfinance so Market Price & Shares match live exchange quote
         mcap_local = (entity.market_cap_usd or (rev * 2.5)) / fx if fx > 0 else (rev * 2.5)
         if entity.currency == "INR":
             mcap_local = mcap_local * 100.0
-        shares = round(max(10.0, mcap_local / 100.0), 2)
+        scale_div = 1e7 if entity.currency == "INR" else 1e9
+        shares = round(max(1.0, mcap_local / 25.0), 2)
         price = round(mcap_local / shares, 2)
+        source_label = f"ValuCore Bank Lake ({entity.regulatory_regime or 'Basel III'})"
+        tier_label = "Tier 2 (Basel III / G-SIB Bank Seed)"
+
+        if entity.ticker:
+            try:
+                import yfinance as yf
+                info = yf.Ticker(entity.ticker).info
+                raw_px = info.get("currentPrice") or info.get("regularMarketPrice")
+                raw_sh = info.get("sharesOutstanding")
+                raw_mc = info.get("marketCap")
+                raw_tc = str(info.get("currency") or entity.currency).strip()
+                if raw_px and raw_sh and raw_mc:
+                    px_val = float(raw_px) / (100.0 if raw_tc in {"GBp", "GBX"} else 1.0)
+                    tc_up = "GBP" if raw_tc in {"GBp", "GBX"} else raw_tc.upper()
+                    if tc_up != entity.currency:
+                        fx_t = get_fx_to_usd(tc_up)
+                        if fx_t > 0 and fx > 0:
+                            px_val = px_val * (fx_t / fx)
+                    price = round(px_val, 2)
+                    shares = round(float(raw_sh) / scale_div, 4)
+                    source_label = f"Yahoo Finance Live Quote + {entity.regulatory_regime or 'Basel III'} Bank Lake"
+                    tier_label = "Tier 1 (Live Bank Quote + Basel III Lake)"
+            except Exception:
+                pass
 
         payload = {
             "entity_id": entity.entity_id,
@@ -252,7 +277,7 @@ class EntityHydrator:
             "capex": capex,
             "shares_outstanding": shares,
             "current_market_price": price,
-            "beta": 1.08,
+            "beta": 1.05,
             "peer_tickers": entity.peer_tickers,
             "bank_metrics": {
                 "nim_pct": nim_pct,
@@ -264,9 +289,9 @@ class EntityHydrator:
                 "gsib_bucket": entity.gsib_bucket,
                 "regulatory_regime": entity.regulatory_regime,
             },
-            "data_source": f"ValuCore Bank Lake ({entity.regulatory_regime or 'Basel III'})",
+            "data_source": source_label,
         }
-        return payload, "Tier 2 (Basel III / G-SIB Bank Seed)", payload["data_source"]
+        return payload, tier_label, source_label
 
     def _hydrate_corporate(self, entity: UniverseEntity, force_refresh: bool = False) -> tuple[Dict[str, Any], str, str]:
         """Hydrates a Fortune 500 / Global 500 corporate equity via LiveWebScraper + fallback."""

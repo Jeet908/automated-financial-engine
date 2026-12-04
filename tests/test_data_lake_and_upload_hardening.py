@@ -53,7 +53,8 @@ def test_datalake_hydrator_and_api_endpoints():
 
     jpm = entity_hydrator.hydrate("US:JPM")
     assert jpm.model_archetype == ModelArchetype.BANK_FI
-    assert jpm.company_data["cogs"] == [0.0, 0.0, 0.0]
+    assert jpm.company_data["inventory"] == [0.0, 0.0, 0.0]
+    assert all(e > 0 for e in jpm.company_data["retained_earnings"])
 
     client = TestClient(app)
     r_stats = client.get("/api/v1/datalake/stats")
@@ -197,8 +198,8 @@ def test_sample_trial_balance_csv_and_multisheet_excel_and_empty_upload(tmp_path
 def test_big4_and_global_bank_full_valuation_pipeline(tmp_path: Path):
     from discover_and_run import run_discovery_pipeline
 
-    for eid in ("ADV:DELOITTE", "US:JPM"):
-        ws = tmp_path / eid.replace(":", "_")
+    for eid in ("ADV:DELOITTE", "US:JPM", "HK:0939.HK"):
+        ws = tmp_path / eid.replace(":", "_").replace(".", "_")
         ws.mkdir(parents=True, exist_ok=True)
         res = run_discovery_pipeline(
             entity_id=eid,
@@ -206,7 +207,11 @@ def test_big4_and_global_bank_full_valuation_pipeline(tmp_path: Path):
             quiet=True,
             workspace_root=ws,
         )
-        assert res["engine_a_model"].audit_certificate.is_valid is True
+        model = res["engine_a_model"]
+        assert model.audit_certificate.is_valid is True
+        assert model.enterprise_value > 0
+        assert model.equity_value > 0
+        assert model.value_per_share > 0
         assert Path(res["paths"]["pack_xlsx"]).is_file()
         assert Path(res["paths"]["pack_pdf"]).is_file()
         assert Path(res["paths"]["pack_pptx"]).is_file()

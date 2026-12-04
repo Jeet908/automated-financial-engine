@@ -1097,10 +1097,11 @@ class LiveWebScraper:
         avg_emp = sum(hist["employee_costs"]) / sum(revs)
         avg_oth = sum(hist["other_expenses"]) / sum(revs)
 
-        # Days metrics
-        avg_ar_days = (sum(hist["receivables"]) / sum(revs)) * 365.0
-        avg_inv_days = (sum(hist["inventory"]) / max(1.0, sum(hist["cogs"]))) * 365.0
-        avg_ap_days = (sum(hist["payables"]) / max(1.0, sum(hist["cogs"]))) * 365.0
+        # Days metrics (safe against zero COGS & capped to prevent WC distortions)
+        sum_cogs = sum(hist["cogs"])
+        avg_ar_days = min(120.0, (sum(hist["receivables"]) / max(1e-6, sum(revs))) * 365.0)
+        avg_inv_days = min(120.0, (sum(hist["inventory"]) / sum_cogs) * 365.0) if sum_cogs > 1e-6 else 0.0
+        avg_ap_days = min(120.0, (sum(hist["payables"]) / sum_cogs) * 365.0) if sum_cogs > 1e-6 else 0.0
 
         # Capex & depr %
         capex_pct = sum(hist["capex"]) / max(1.0, sum(revs))

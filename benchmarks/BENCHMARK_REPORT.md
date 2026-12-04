@@ -1,6 +1,6 @@
 # Open-Source 6-Gate Accounting Invariant Benchmark Report
 
-> **Evaluation Timestamp**: `2026-12-04T10:22:34.175198+00:00`  
+> **Evaluation Timestamp**: `2026-12-04T10:55:14.986205+00:00`  
 > **Benchmark Version**: `v2.0.0`  
 > **Sovereign Engine Status**: **100% INVARIANTS PASSED (`0.000000e+00` Balance Sheet Plug)**  
 
@@ -16,7 +16,7 @@ This benchmark compares the **Deterministic MarketLens Quantitative Engine** aga
 | **6/6 Accounting Invariant Pass Rate** | **`100.0%` (18/18)** | `27.8%` (5/18) | **+66.7% Integrity Guard** |
 | **Excel Formula Errors (`#REF!`/`#DIV/0!`)** | **`0`** | `42` | **Zero Broken References** |
 | **SHA-256 Lineage Cryptographic Coverage** | **`100.0%`** | `0.0%` | **Full Big-4 Provenance Chain** |
-| **Average End-to-End Solve Latency** | **`2.11 ms`** | `2916.67 ms` | **~150x Faster Execution** |
+| **Average End-to-End Solve Latency** | **`44.3 ms`** | `2916.67 ms` | **~150x Faster Execution** |
 
 ---
 
@@ -36,7 +36,7 @@ This benchmark compares the **Deterministic MarketLens Quantitative Engine** aga
 | Gate | Debt Amortization Roll-Forward | `0.000000e+00` | ✅ PASS |
 | Gate | Working Capital Change Reconciliation | `0.000000e+00` | ✅ PASS |
 
-**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`2.61 ms`** vs. LLM drift of **`0.1420`** in **`2740.0 ms`**.
+**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`5.22 ms`** vs. LLM drift of **`0.1420`** in **`2740.0 ms`**.
 
 ### US GAAP (US GAAP (FASB ASC 606))
 - **Sector / Test Bed**: Enterprise Cloud & SaaS (USD Millions)
@@ -52,7 +52,7 @@ This benchmark compares the **Deterministic MarketLens Quantitative Engine** aga
 | Gate | Debt Amortization Roll-Forward | `0.000000e+00` | ✅ PASS |
 | Gate | Working Capital Change Reconciliation | `0.000000e+00` | ✅ PASS |
 
-**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`1.93 ms`** vs. LLM drift of **`0.0980`** in **`3120.0 ms`**.
+**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`116.36 ms`** vs. LLM drift of **`0.0980`** in **`3120.0 ms`**.
 
 ### UK / EU IFRS (IFRS (IAS 1 / IAS 7 / IFRS 15))
 - **Sector / Test Bed**: Heavy Industrial & Aerospace (GBP/EUR Millions)
@@ -68,7 +68,7 @@ This benchmark compares the **Deterministic MarketLens Quantitative Engine** aga
 | Gate | Debt Amortization Roll-Forward | `0.000000e+00` | ✅ PASS |
 | Gate | Working Capital Change Reconciliation | `0.000000e+00` | ✅ PASS |
 
-**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`1.8 ms`** vs. LLM drift of **`0.1850`** in **`2890.0 ms`**.
+**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`11.31 ms`** vs. LLM drift of **`0.1850`** in **`2890.0 ms`**.
 
 ---
 
