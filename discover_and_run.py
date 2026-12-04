@@ -33,6 +33,7 @@ def run_discovery_pipeline(
     workspace_root: str | Path | None = None,
     job_id: str | None = None,
     ticker: str | None = None,
+    entity_id: str | None = None,
 ) -> dict:
     """
     Executes the entire end-to-end zero-touch pipeline:
@@ -68,10 +69,11 @@ def run_discovery_pipeline(
         domain=domain,
         market=market,
         ticker=ticker,
+        entity_id=entity_id,
     )
 
-    ticker = company_data["ticker"]
-    ticker_slug = ticker.replace(".NS", "").lower()
+    ticker = company_data.get("ticker") or company_data.get("entity_id") or "ENTITY"
+    ticker_slug = str(ticker).replace(".NS", "").replace(":", "_").lower()
     comp_name = company_data["name"]
 
     if not quiet:

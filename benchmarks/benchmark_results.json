@@ -1,6 +1,6 @@
 {
   "benchmark_suite_version": "2.0.0",
-  "benchmark_timestamp_utc": "2026-12-04T08:50:26.830161+00:00",
+  "benchmark_timestamp_utc": "2026-12-04T09:17:16.660949+00:00",
   "summary": {
     "regimes_tested_count": 3,
     "deterministic_engine": {
@@ -8,8 +8,8 @@
       "accounting_invariant_pass_rate_pct": 100.0,
       "excel_formula_errors": 0,
       "sha256_lineage_coverage_pct": 100.0,
-      "avg_solve_latency_ms": 2.02,
-      "total_solve_latency_ms": 6.17,
+      "avg_solve_latency_ms": 1.9,
+      "total_solve_latency_ms": 5.78,
       "status": "PASSED (0.000000e+00 Error Guaranteed)"
     },
     "generic_llm_baseline": {
@@ -37,7 +37,7 @@
         "invariant_pass_rate_pct": 100.0,
         "excel_formula_errors": 0,
         "sha256_lineage_coverage_pct": 100.0,
-        "solve_latency_ms": 2.26,
+        "solve_latency_ms": 2.16,
         "checks": [
           {
             "name": "Balance Sheet Balance Identity",
@@ -106,7 +106,7 @@
         "invariant_pass_rate_pct": 100.0,
         "excel_formula_errors": 0,
         "sha256_lineage_coverage_pct": 100.0,
-        "solve_latency_ms": 2.03,
+        "solve_latency_ms": 1.81,
         "checks": [
           {
             "name": "Balance Sheet Balance Identity",
@@ -175,7 +175,7 @@
         "invariant_pass_rate_pct": 100.0,
         "excel_formula_errors": 0,
         "sha256_lineage_coverage_pct": 100.0,
-        "solve_latency_ms": 1.77,
+        "solve_latency_ms": 1.72,
         "checks": [
           {
             "name": "Balance Sheet Balance Identity",

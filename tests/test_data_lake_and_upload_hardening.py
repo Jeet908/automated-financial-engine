@@ -192,3 +192,22 @@ def test_sample_trial_balance_csv_and_multisheet_excel_and_empty_upload(tmp_path
         files={"file": ("empty.csv", b"", "text/csv")},
     )
     assert r_empty.status_code == 400
+
+
+def test_big4_and_global_bank_full_valuation_pipeline(tmp_path: Path):
+    from discover_and_run import run_discovery_pipeline
+
+    for eid in ("ADV:DELOITTE", "US:JPM"):
+        ws = tmp_path / eid.replace(":", "_")
+        ws.mkdir(parents=True, exist_ok=True)
+        res = run_discovery_pipeline(
+            entity_id=eid,
+            mc_iterations=500,
+            quiet=True,
+            workspace_root=ws,
+        )
+        assert res["engine_a_model"].audit_certificate.is_valid is True
+        assert Path(res["paths"]["pack_xlsx"]).is_file()
+        assert Path(res["paths"]["pack_pdf"]).is_file()
+        assert Path(res["paths"]["pack_pptx"]).is_file()
+        assert Path(res["paths"]["pack_zip"]).is_file()

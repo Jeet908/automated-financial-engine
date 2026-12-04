@@ -80,6 +80,7 @@ def live_scrape_task(
     domain: str | None,
     market: str,
     ticker: str | None = None,
+    entity_id: str | None = None,
 ) -> dict[str, Any]:
     """
     Executes end-to-end multi-document scraping, 3-statement synthesis,
@@ -107,6 +108,7 @@ def live_scrape_task(
             workspace_root=workspace,
             job_id=job_id,
             ticker=ticker,
+            entity_id=entity_id,
         )
         model = pipeline["engine_a_model"]
         paths = pipeline["paths"]
@@ -167,7 +169,7 @@ def live_scrape_task(
             db.commit()
 
         company = pipeline["company"]
-        current_price = float(company["current_market_price"])
+        current_price = float(company.get("current_market_price") or 0.0)
         fair_value = float(model.value_per_share)
 
         # Build 4-Stage Cryptographic SHA-256 Provenance Ledger

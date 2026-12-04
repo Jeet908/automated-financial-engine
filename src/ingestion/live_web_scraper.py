@@ -423,15 +423,83 @@ class LiveWebScraper:
         domain: Optional[str] = None,
         market: str = "random",
         ticker: Optional[str] = None,
+        entity_id: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], Path, Path]:
         """
-        Discovers a live company by domain or exact ticker, extracts statements, and exports
+        Discovers a live company by entity_id, domain, or exact ticker, extracts statements, and exports
         both client .xlsx workbook and engine .json config.
         """
         t0 = time.time()
-        with trace_span("scraper.discover_and_extract", {"domain": str(domain), "market": str(market), "ticker": str(ticker)}):
+        with trace_span("scraper.discover_and_extract", {"domain": str(domain), "market": str(market), "ticker": str(ticker), "entity_id": str(entity_id)}):
             company_data = None
             chosen_domain = None
+
+            # Path 0: Institutional Data Lake Resolution (Big-4 Advisory, Global Banks, Fortune 500)
+            lookup_key = (entity_id or "").strip() or (ticker or "").strip()
+            if lookup_key:
+                try:
+                    from src.datalake.catalog_store import institutional_catalog
+                    from src.datalake.hydrator import entity_hydrator
+                    from src.datalake.schemas import ModelArchetype
+
+                    ent = institutional_catalog.get(lookup_key)
+                    in_domain_catalog = any(
+                        item["ticker"].upper() == lookup_key.upper()
+                        for d_list in DOMAIN_CATALOG.values()
+                        for item in d_list
+                    )
+                    if ent is not None and (
+                        entity_id is not None
+                        or ent.model_archetype in {ModelArchetype.BANK_FI, ModelArchetype.ADVISORY_PARTNERSHIP}
+                        or ("fortune500" in ent.universe_tags and not in_domain_catalog)
+                    ):
+                        hydrated = entity_hydrator.hydrate(ent)
+                        raw = hydrated.company_data
+                        is_usd = str(raw.get("currency", ent.currency)).upper() == "USD"
+                        if "historicals" in raw and "years" in raw:
+                            company_data = dict(raw)
+                        else:
+                            hist_keys = [
+                                "revenue", "cogs", "employee_costs", "other_expenses", "depreciation",
+                                "interest", "tax", "dividends", "cash", "receivables", "inventory",
+                                "net_fixed_assets", "other_assets", "payables", "debt", "other_liabilities",
+                                "share_capital", "retained_earnings", "capex",
+                            ]
+                            hist_dict = {k: list(raw[k]) for k in hist_keys if k in raw and isinstance(raw[k], list)}
+                            synth_in = {
+                                "name": raw.get("name", ent.name),
+                                "ticker": raw.get("ticker") or ent.entity_id,
+                                "exchange": raw.get("exchange") or ent.exchange or "Private Partnership",
+                                "industry": f"{ent.gics_sector} - {ent.sub_industry}".strip(" -"),
+                                "sector": ent.gics_sector,
+                                "currency": raw.get("currency", ent.currency),
+                                "currency_unit": raw.get("currency_unit", f"{ent.currency} Billions"),
+                                "shares_unit": raw.get("shares_unit", "Billions"),
+                                "standard": raw.get("standard", ent.accounting_standard),
+                                "fy_end_month": raw.get("fy_end_month", 12),
+                                "current_market_price": float(raw.get("current_market_price") or 0.0),
+                                "shares_outstanding": float(raw.get("shares_outstanding") or 1.0),
+                                "market_cap": float(ent.market_cap_usd or ent.annual_revenue_usd or 50.0),
+                                "beta": float(raw.get("beta") or 1.0),
+                                "risk_free_rate": 0.042 if is_usd else 0.068,
+                                "equity_risk_premium": 0.055,
+                                "terminal_growth_rate": 0.03 if is_usd else 0.045,
+                                "exit_multiple_ev_ebitda": 14.0,
+                                "years": raw.get("years", ["FY23A", "FY24A", "FY25A"]),
+                                "historicals": hist_dict,
+                            }
+                            company_data = self._synthesize_canonical_company(synth_in)
+                            company_data["entity_id"] = ent.entity_id
+                            company_data["is_public"] = bool(raw.get("is_public", ent.is_public))
+                            company_data["model_archetype"] = ent.model_archetype.value
+                            company_data["entity_type"] = ent.entity_type.value
+                            company_data["valuation_basis"] = raw.get("valuation_basis", ent.valuation_basis)
+                            company_data["data_source"] = raw.get("data_source", ent.data_source)
+                            if not company_data["is_public"]:
+                                company_data["current_market_price"] = 0.0
+                        chosen_domain = ent.gics_sector
+                except Exception as exc:
+                    logger.debug("Data Lake resolution fallback for '%s': %s", lookup_key, exc)
 
             # Path A: Explicit Ticker Query (e.g. AAPL, NVDA, TCS.NS, BEL.NS)
             if ticker and ticker.strip():
@@ -539,10 +607,11 @@ class LiveWebScraper:
                     fallback_candidate = candidates[0]
                     company_data = self._load_cached_company(fallback_candidate["ticker"], max_age_hours=0) or self._synthesize_canonical_company(fallback_candidate)
 
-            ticker_slug = company_data["ticker"].replace(".NS", "").lower()
+            slug_base = str(company_data.get("ticker") or company_data.get("entity_id") or "entity")
+            ticker_slug = slug_base.replace(".NS", "").replace(":", "_").lower()
 
             # 3. Export Multi-Tab Excel Workbook into client_inbox
-            xlsx_filename = f"{company_data['ticker'].replace('.', '_')}_Live_Scraped.xlsx"
+            xlsx_filename = f"{slug_base.replace('.', '_').replace(':', '_')}_Live_Scraped.xlsx"
             xlsx_path = self.output_inbox / xlsx_filename
             self._export_excel_workbook(company_data, str(xlsx_path))
 
@@ -1028,8 +1097,10 @@ class LiveWebScraper:
         repay_val = hist["debt"][-1] / 5.0
         interest_rate = hist["interest"][-1] / max(1.0, hist["debt"][-1])
         interest_rate = max(0.02, min(0.20, interest_rate))
-        debt_weight = hist["debt"][-1] / max(1.0, hist["debt"][-1] + c["market_cap"])
+        mcap_ref = float(c.get("market_cap") or (c.get("current_market_price", 0.0) * c.get("shares_outstanding", 1.0)) or sum(revs) or 100.0)
+        debt_weight = hist["debt"][-1] / max(1.0, hist["debt"][-1] + mcap_ref)
         debt_weight = max(0.01, min(0.35, debt_weight))
+        is_usd = str(c.get("currency", "USD")).upper() == "USD"
 
         return {
             "metadata": {
@@ -1063,15 +1134,15 @@ class LiveWebScraper:
                 "dividend_payout": [0.25] * 5
             },
             "valuation_inputs": {
-                "risk_free_rate": c["risk_free_rate"],
-                "beta": c["beta"],
-                "equity_risk_premium": c["equity_risk_premium"],
+                "risk_free_rate": c.get("risk_free_rate", 0.042 if is_usd else 0.068),
+                "beta": c.get("beta", 1.0),
+                "equity_risk_premium": c.get("equity_risk_premium", 0.055),
                 "pretax_cost_of_debt": 0.085,
                 "debt_weight": debt_weight,
-                "terminal_growth_rate": c["terminal_growth_rate"],
-                "shares_outstanding": c["shares_outstanding"],
-                "exit_multiple_ev_ebitda": c["exit_multiple_ev_ebitda"],
-                "current_market_price": c["current_market_price"]
+                "terminal_growth_rate": c.get("terminal_growth_rate", 0.03 if is_usd else 0.045),
+                "shares_outstanding": c.get("shares_outstanding", 1.0),
+                "exit_multiple_ev_ebitda": c.get("exit_multiple_ev_ebitda", 14.0),
+                "current_market_price": c.get("current_market_price", 0.0)
             }
         }
 

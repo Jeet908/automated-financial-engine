@@ -3620,24 +3620,28 @@
             <div class="bento-hero-left bento-cell">
                 <div>
                     <div class="hero-badge" style="background:transparent; border:none; padding:0; color:var(--accent-primary); font-weight:600; letter-spacing:0; margin-bottom:10px;">
-                        6-Gate Mathematical Verification
+                        6-Gate Mathematical Verification &middot; Top 100 &middot; Global Banks &middot; Fortune 500 &middot; Big-4
                     </div>
                     <h1 class="hero-title" style="max-width:16ch;">Zero-plug 3-statement models &amp; DCF.</h1>
-                    <p class="hero-desc" style="max-width:52ch;">Make the numbers easier to act on. Turn Tally, Zoho, QBO, Xero, or listed filings into audited Excel, PDF, and PPTX packs in seconds.</p>
+                    <p class="hero-desc" style="max-width:52ch;">Make the numbers easier to act on. Institutional Data Lake &amp; valuation engine across Fortune 500, Global Banks, Big-4, and Tally/Zoho/QBO/Xero uploads.</p>
 
                     <!-- Minimalist Editorial Proof Strip (no nested cards or emojis) -->
-                    <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16px; margin:20px 0 24px 0; padding-top:16px; border-top:1px solid var(--border-hairline);">
+                    <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin:20px 0 24px 0; padding-top:16px; border-top:1px solid var(--border-hairline);">
+                        <div>
+                            <div style="font-size:15px; font-weight:700; color:var(--text-primary); letter-spacing:-0.01em;" id="hero-lake-count">250+ Entities</div>
+                            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">F500, Banks &amp; Big-4</div>
+                        </div>
                         <div>
                             <div style="font-size:15px; font-weight:700; color:var(--text-primary); letter-spacing:-0.01em;">Zero Drift</div>
-                            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">6-gate balance &amp; cash closure</div>
+                            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">6-gate balance closure</div>
                         </div>
                         <div>
                             <div style="font-size:15px; font-weight:700; color:var(--text-primary); letter-spacing:-0.01em;">&lt;30 Seconds</div>
-                            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Live .xlsx, PDF &amp; PPTX pack</div>
+                            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">.xlsx, PDF &amp; PPTX pack</div>
                         </div>
                         <div>
                             <div style="font-size:15px; font-weight:700; color:var(--text-primary); letter-spacing:-0.01em;">10,000 Paths</div>
-                            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Monte Carlo VaR &amp; quant audit</div>
+                            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Monte Carlo &amp; quant audit</div>
                         </div>
                     </div>
 
@@ -3820,6 +3824,14 @@
                             </div>
                         </div>
 
+                        <div id="universe-scope-tabs" role="tablist" aria-label="Institutional Data Lake Universe Scope" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">
+                            <button type="button" class="ticker-chip active" data-scope="top100" role="tab" aria-selected="true">Top 100</button>
+                            <button type="button" class="ticker-chip" data-scope="global_banks" role="tab" aria-selected="false">Global Banks</button>
+                            <button type="button" class="ticker-chip" data-scope="fortune500" role="tab" aria-selected="false">Fortune 500</button>
+                            <button type="button" class="ticker-chip" data-scope="global500" role="tab" aria-selected="false">Global 500</button>
+                            <button type="button" class="ticker-chip" data-scope="big4_advisory" role="tab" aria-selected="false">Big-4 Advisory</button>
+                        </div>
+
                         <div class="ticker-search-wrapper">
                             <div class="ticker-search-icon">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -3827,7 +3839,7 @@
                                     <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                                 </svg>
                             </div>
-                            <input type="text" id="ticker-search-input" class="ticker-search-input" placeholder="Search any global ticker or champion (e.g. NVDA, AAPL, TCS.NS)..." autocomplete="off" spellcheck="false" aria-label="Enter ticker symbol">
+                            <input type="text" id="ticker-search-input" class="ticker-search-input" placeholder="Search Top 100, Global Banks, Fortune 500, or Big-4 (e.g. NVDA, JPM, HDFCBANK.NS, Deloitte)..." autocomplete="off" spellcheck="false" aria-label="Enter ticker or institution name">
                             <div id="ticker-typeahead-dropdown" class="typeahead-dropdown" hidden></div>
                         </div>
 
@@ -3853,7 +3865,7 @@
                         </div>
 
                         <select id="domain-selector" class="elevated-select" aria-label="Filter by standard GICS sector">
-                            <option value="All Global Sectors (Top 100 Benchmark Champions)">All Global Sectors (Top 100 Benchmark Champions)</option>
+                            <option value="All Global Sectors (Active Universe)">All Global Sectors (Active Universe)</option>
                             <option value="Information Technology">Information Technology (Semiconductors, Software &amp; Cloud)</option>
                             <option value="Financials">Financials (Global Banking, Insurance &amp; Capital Markets)</option>
                             <option value="Health Care">Health Care (BioPharma, MedTech &amp; Therapeutics)</option>

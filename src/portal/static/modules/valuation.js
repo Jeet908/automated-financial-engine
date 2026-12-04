@@ -248,7 +248,10 @@ export async function triggerLiveScrape() {
         }
 
         const payload = { domain, market: 'random' };
-        if (ticker) {
+        if (state.selectedEntityId) {
+            payload.entity_id = state.selectedEntityId;
+        }
+        if (ticker && ticker !== 'PRIVATE') {
             payload.ticker = ticker;
         }
 
@@ -1175,19 +1178,20 @@ export function initValuation() {
     const companySelect = document.getElementById('company-selector');
 
     let cachedChampions = [];
+    let activeScope = 'top100';
     let typeaheadIndex = -1;
     let searchDebounceTimer = null;
 
-    function updateRunButtonLabel(ticker) {
+    function updateRunButtonLabel(labelText) {
         if (!liveBtn) return;
         const { analysisBusy } = appState.getState();
         if (analysisBusy) return;
         const mobileBtn = document.getElementById('btn-mobile-run-valuation');
         const mobileBadge = document.getElementById('mobile-dock-ticker-badge');
-        if (ticker) {
-            liveBtn.textContent = `Run Valuation · ${ticker}`;
-            if (mobileBtn) mobileBtn.textContent = `⚡ Run · ${ticker}`;
-            if (mobileBadge) mobileBadge.textContent = ticker;
+        if (labelText) {
+            liveBtn.textContent = `Run Valuation · ${labelText}`;
+            if (mobileBtn) mobileBtn.textContent = `⚡ Run · ${labelText}`;
+            if (mobileBadge) mobileBadge.textContent = labelText;
         } else {
             liveBtn.textContent = 'Run Valuation';
             if (mobileBtn) mobileBtn.textContent = '⚡ Run Valuation';
@@ -1195,31 +1199,44 @@ export function initValuation() {
         }
     }
 
-    function selectTicker(ticker, triggerNow = true) {
+    function selectTicker(ticker, triggerNow = true, entityId = null, displayName = null) {
         const normTicker = (ticker || '').trim().toUpperCase();
+        const resolvedId = entityId || null;
+        appState.setState({ selectedEntityId: resolvedId });
+
         if (quickChips) {
             quickChips.querySelectorAll('.ticker-chip').forEach(c => {
                 const chipTicker = (c.dataset.ticker || '').toUpperCase();
-                c.classList.toggle('active', chipTicker === normTicker || (!normTicker && !chipTicker));
+                const chipEid = c.dataset.entityId || '';
+                const matchByEid = resolvedId && chipEid && chipEid === resolvedId;
+                const matchByTicker = normTicker && chipTicker === normTicker;
+                const matchAny = !normTicker && !resolvedId && !chipTicker && !chipEid;
+                c.classList.toggle('active', Boolean(matchByEid || matchByTicker || matchAny));
             });
         }
         if (tickerInput) {
-            tickerInput.value = normTicker;
+            tickerInput.value = normTicker || (displayName ? displayName.split('(')[0].trim() : '');
         }
         if (companySelect) {
-            const hasOption = Array.from(companySelect.options).some(opt => opt.value.toUpperCase() === normTicker);
-            companySelect.value = hasOption ? normTicker : '';
+            const matchVal = resolvedId || normTicker;
+            const hasOption = Array.from(companySelect.options).some(opt => opt.value.toUpperCase() === matchVal.toUpperCase());
+            companySelect.value = hasOption ? Array.from(companySelect.options).find(opt => opt.value.toUpperCase() === matchVal.toUpperCase()).value : '';
         }
         hideTypeahead();
-        updateRunButtonLabel(normTicker);
+        const badgeLabel = normTicker || (resolvedId ? resolvedId.replace('ADV:', '') : '');
+        updateRunButtonLabel(badgeLabel);
         if (statusLabel) {
-            const matchedChamp = cachedChampions.find(c => (c.ticker || '').toUpperCase() === normTicker);
-            statusLabel.textContent = normTicker
-                ? (matchedChamp ? `Target: ${matchedChamp.name} (${normTicker})` : `Target Ticker: ${normTicker}`)
-                : 'Random Global Benchmark';
+            const matchedChamp = cachedChampions.find(c =>
+                (resolvedId && c.entity_id === resolvedId) ||
+                (normTicker && (c.ticker || '').toUpperCase() === normTicker)
+            );
+            const targetLabel = matchedChamp
+                ? `${matchedChamp.name}${matchedChamp.ticker ? ` (${matchedChamp.ticker})` : ' [Private Partnership · EV]'}`
+                : (displayName || normTicker || resolvedId);
+            statusLabel.textContent = targetLabel ? `Target: ${targetLabel}` : 'Random Global Benchmark';
         }
         if (triggerNow) {
-            showToast(normTicker ? `Running institutional valuation for ${normTicker}...` : 'Discovering benchmark company...', 'info');
+            showToast(badgeLabel ? `Running institutional valuation for ${badgeLabel}...` : 'Discovering benchmark company...', 'info');
             triggerLiveScrape();
         }
     }
@@ -1239,19 +1256,27 @@ export function initValuation() {
             return;
         }
         typeaheadIndex = -1;
-        typeaheadDropdown.innerHTML = items.map(c => `
-            <div class="typeahead-item" data-ticker="${escapeHtml(c.ticker)}">
+        typeaheadDropdown.innerHTML = items.map(c => {
+            const badge = c.ticker || (c.entity_id ? c.entity_id.replace('ADV:', '') : 'PRIVATE');
+            const metricTxt = c.market_cap_usd
+                ? `$${Number(c.market_cap_usd).toLocaleString()}B`
+                : (c.annual_revenue_usd ? `Rev $${Number(c.annual_revenue_usd).toLocaleString()}B` : 'Benchmark');
+            const roleTag = c.is_public === false
+                ? 'Big-4 Private Partnership'
+                : (c.model_archetype === 'bank_fi' ? 'Global Bank' : (c.sector || ''));
+            return `
+            <div class="typeahead-item" data-ticker="${escapeHtml(c.ticker || '')}" data-entity-id="${escapeHtml(c.entity_id || '')}" data-name="${escapeHtml(c.name || '')}">
                 <div class="typeahead-left">
-                    <span class="typeahead-rank">#${c.rank || '-'}</span>
-                    <span class="typeahead-ticker">${escapeHtml(c.ticker)}</span>
+                    <span class="typeahead-rank">#${c.rank || c.fortune_rank || c.global500_rank || '-'}</span>
+                    <span class="typeahead-ticker">${escapeHtml(badge)}</span>
                     <span class="typeahead-name" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</span>
                 </div>
                 <div class="typeahead-right">
-                    <span class="typeahead-cap">$${c.market_cap_usd ? Number(c.market_cap_usd).toLocaleString() + 'B' : ''}</span>
-                    <span class="typeahead-sector">${escapeHtml(c.sector || '')}</span>
+                    <span class="typeahead-cap">${escapeHtml(metricTxt)}</span>
+                    <span class="typeahead-sector">${escapeHtml(roleTag)}</span>
                 </div>
-            </div>
-        `).join('');
+            </div>`;
+        }).join('');
         typeaheadDropdown.hidden = false;
     }
 
@@ -1264,46 +1289,110 @@ export function initValuation() {
         }
 
         const currentTicker = tickerInput ? tickerInput.value.trim().toUpperCase() : '';
+        const currentEntityId = appState.getState().selectedEntityId || '';
 
         if (quickChips) {
             const topSlice = pool.slice(0, 15);
-            const anyActive = !currentTicker ? ' active' : '';
-            let html = `<button type="button" class="ticker-chip${anyActive}" data-ticker="">🎲 Any</button>`;
+            const anyActive = !currentTicker && !currentEntityId ? ' active' : '';
+            let html = `<button type="button" class="ticker-chip${anyActive}" data-ticker="" data-entity-id="">🎲 Any</button>`;
 
             topSlice.forEach(c => {
-                const isAct = currentTicker === c.ticker.toUpperCase() ? ' active' : '';
-                html += `<button type="button" class="ticker-chip${isAct}" data-ticker="${escapeHtml(c.ticker)}" title="${escapeHtml(c.name)} (#${c.rank} · $${c.market_cap_usd}B)">${escapeHtml(c.ticker)}</button>`;
+                const chipLabel = c.ticker || (c.entity_id ? c.entity_id.replace('ADV:', '') : c.name.split(' ')[0]);
+                const isAct = (currentEntityId && c.entity_id === currentEntityId) || (currentTicker && c.ticker && currentTicker === c.ticker.toUpperCase()) ? ' active' : '';
+                const capInfo = c.market_cap_usd ? `$${c.market_cap_usd}B` : (c.annual_revenue_usd ? `Rev $${c.annual_revenue_usd}B` : 'Private Benchmark');
+                html += `<button type="button" class="ticker-chip${isAct}" data-ticker="${escapeHtml(c.ticker || '')}" data-entity-id="${escapeHtml(c.entity_id || '')}" data-name="${escapeHtml(c.name)}" title="${escapeHtml(c.name)} (${capInfo})">${escapeHtml(chipLabel)}</button>`;
             });
 
             quickChips.innerHTML = html;
         }
 
         if (companySelect) {
-            const sectorLabel = isSectorFiltered ? sectorFilter.split('(')[0].trim() : 'All Global Sectors';
-            const opts = [`<option value="">🎲 Any / Random Company in ${escapeHtml(sectorLabel)} (${pool.length} companies)</option>`];
+            const sectorLabel = isSectorFiltered ? sectorFilter.split('(')[0].trim() : 'Active Universe';
+            const opts = [`<option value="">🎲 Any / Random Company in ${escapeHtml(sectorLabel)} (${pool.length} institutions)</option>`];
             pool.forEach(c => {
-                const capText = c.market_cap_usd ? ` — $${Number(c.market_cap_usd).toLocaleString()}B` : '';
-                opts.push(`<option value="${escapeHtml(c.ticker)}">#${c.rank || '-'} · ${escapeHtml(c.name)} (${escapeHtml(c.ticker)})${capText}</option>`);
+                const optVal = c.entity_id || c.ticker || '';
+                const badge = c.ticker || 'PRIVATE · EV-ONLY';
+                const capText = c.market_cap_usd ? ` — $${Number(c.market_cap_usd).toLocaleString()}B` : (c.annual_revenue_usd ? ` — Rev $${Number(c.annual_revenue_usd).toLocaleString()}B` : '');
+                const rankPrefix = c.rank ? `#${c.rank} · ` : '';
+                opts.push(`<option value="${escapeHtml(optVal)}" data-ticker="${escapeHtml(c.ticker || '')}" data-entity-id="${escapeHtml(c.entity_id || '')}">${rankPrefix}${escapeHtml(c.name)} (${escapeHtml(badge)})${capText}</option>`);
             });
             companySelect.innerHTML = opts.join('');
-            const hasOption = currentTicker && pool.some(c => c.ticker.toUpperCase() === currentTicker);
-            companySelect.value = hasOption ? currentTicker : '';
+            const matchVal = currentEntityId || currentTicker;
+            const hasOption = matchVal && pool.some(c => (c.entity_id || c.ticker || '').toUpperCase() === matchVal.toUpperCase());
+            companySelect.value = hasOption ? matchVal : '';
         }
     }
 
-    // Load Top 100 universe from backend API
-    async function fetchUniverse() {
+    // Load Universe from Data Lake / Top 100 API
+    async function fetchUniverse(scope = 'top100') {
+        activeScope = scope;
         try {
-            const res = await apiRequest('/api/v1/market/top100?limit=100');
-            if (res && res.champions && res.champions.length) {
-                cachedChampions = res.champions;
-                renderQuickChips(domainSelect ? domainSelect.value : null);
+            if (scope === 'top100') {
+                const res = await apiRequest('/api/v1/market/top100?limit=100');
+                if (res && res.champions && res.champions.length) {
+                    cachedChampions = res.champions;
+                    renderQuickChips(domainSelect ? domainSelect.value : null);
+                }
+            } else {
+                const res = await apiRequest(`/api/v1/datalake/entities?universe_tag=${encodeURIComponent(scope)}&limit=200`);
+                if (res && res.items) {
+                    cachedChampions = res.items.map((it, idx) => ({
+                        entity_id: it.entity_id,
+                        ticker: it.ticker,
+                        name: it.name,
+                        sector: it.gics_sector,
+                        sub_industry: it.sub_industry,
+                        country: it.country,
+                        currency: it.currency,
+                        market_cap_usd: it.market_cap_usd,
+                        annual_revenue_usd: it.annual_revenue_usd,
+                        is_public: it.is_public,
+                        entity_type: it.entity_type,
+                        model_archetype: it.model_archetype,
+                        rank: it.fortune_rank || it.global500_rank || (idx + 1),
+                    }));
+                    renderQuickChips(domainSelect ? domainSelect.value : null);
+                }
             }
         } catch {
-            // Silently keep default seeded chips if offline
+            // Silently keep current list if offline
         }
     }
-    fetchUniverse();
+    fetchUniverse('top100');
+
+    // Hydrate hero Data Lake entity count badge
+    (async function fetchLakeStats() {
+        try {
+            const res = await apiRequest('/api/v1/datalake/stats');
+            const countEl = document.getElementById('hero-lake-count');
+            if (countEl && res && res.stats && res.stats.total_entities) {
+                countEl.textContent = `${res.stats.total_entities}+ Entities`;
+            }
+        } catch {
+            // Keep default hero count
+        }
+    })();
+
+    const scopeTabs = document.getElementById('universe-scope-tabs');
+    if (scopeTabs) {
+        scopeTabs.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-scope]');
+            if (!btn) return;
+            const scope = btn.dataset.scope || 'top100';
+            scopeTabs.querySelectorAll('[data-scope]').forEach(el => {
+                const isAct = el === btn;
+                el.classList.toggle('active', isAct);
+                el.setAttribute('aria-selected', isAct ? 'true' : 'false');
+            });
+            appState.setState({ selectedEntityId: null });
+            if (tickerInput) tickerInput.value = '';
+            updateRunButtonLabel('');
+            if (statusLabel) statusLabel.textContent = `Loading ${btn.textContent.trim()}...`;
+            fetchUniverse(scope).then(() => {
+                if (statusLabel) statusLabel.textContent = `${btn.textContent.trim()} (${cachedChampions.length} institutions)`;
+            });
+        });
+    }
 
     (async function fetchDailyPreview() {
         try {
@@ -1403,7 +1492,9 @@ export function initValuation() {
             if (item) {
                 e.preventDefault();
                 const ticker = item.dataset.ticker || '';
-                selectTicker(ticker, false);
+                const eid = item.dataset.entityId || '';
+                const dname = item.dataset.name || '';
+                selectTicker(ticker, false, eid, dname);
             }
         });
     }
@@ -1414,7 +1505,9 @@ export function initValuation() {
             const btn = e.target.closest('.ticker-chip');
             if (!btn) return;
             const ticker = btn.dataset.ticker || '';
-            selectTicker(ticker, true);
+            const eid = btn.dataset.entityId || '';
+            const dname = btn.dataset.name || '';
+            selectTicker(ticker, true, eid, dname);
         });
     }
 
@@ -1441,8 +1534,11 @@ export function initValuation() {
 
     if (companySelect) {
         companySelect.addEventListener('change', () => {
-            const chosenTicker = companySelect.value;
-            selectTicker(chosenTicker, false);
+            const opt = companySelect.options[companySelect.selectedIndex];
+            const ticker = (opt && opt.dataset.ticker) || '';
+            const eid = (opt && opt.dataset.entityId) || companySelect.value || '';
+            const dname = (opt && opt.textContent) || '';
+            selectTicker(ticker, false, eid, dname);
         });
     }
 
