@@ -367,10 +367,39 @@ class MarketUniverseManager:
 
     def search(self, query: str, sector: Optional[str] = None, limit: int = 12) -> List[Dict[str, Any]]:
         """
-        Fast typeahead autocomplete search across ticker, company name, sub-industry, and country.
+        Fast typeahead autocomplete search across the full Institutional Data Lake
+        (Top 100, Global Banks, Fortune 500, Global 500, and Big-4 Advisory Benchmarks).
         """
         if not query or not query.strip():
             return self.get_top_100(sector=sector, limit=limit)
+
+        try:
+            from src.datalake.catalog_store import institutional_catalog
+
+            lake_res = institutional_catalog.query(q=query.strip(), sector=sector, limit=limit)
+            items = lake_res.get("items") or []
+            if items:
+                return [
+                    {
+                        "entity_id": it.get("entity_id"),
+                        "ticker": it.get("ticker"),
+                        "name": it.get("name"),
+                        "sector": it.get("gics_sector"),
+                        "sub_industry": it.get("sub_industry", ""),
+                        "country": it.get("country", "US"),
+                        "region": it.get("region", "US"),
+                        "currency": it.get("currency", "USD"),
+                        "market_cap_usd": it.get("market_cap_usd"),
+                        "annual_revenue_usd": it.get("annual_revenue_usd"),
+                        "entity_type": it.get("entity_type"),
+                        "model_archetype": it.get("model_archetype"),
+                        "is_public": it.get("is_public", True),
+                        "universe_tags": it.get("universe_tags", []),
+                    }
+                    for it in items
+                ]
+        except Exception as exc:
+            logger.debug("Data Lake search fallback to Top-100: %s", exc)
 
         q = query.strip().upper()
         candidates = self.get_top_100(sector=sector, limit=100)

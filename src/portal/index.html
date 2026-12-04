@@ -3897,10 +3897,19 @@
                     <p class="bento-cell-desc" style="margin:0 auto 4px; max-width:420px; font-size:13px;">Drop confidential trial balances, internal operating models, or CIM files to synthesize a complete model with 6-gate invariant reconciliation.</p>
                     <div class="file-tags-row">
                         <span class="file-tag">.xlsx</span>
+                        <span class="file-tag">.xls</span>
                         <span class="file-tag">.csv</span>
                         <span class="file-tag">PDF</span>
                         <span class="file-tag">JSON</span>
+                        <span class="file-tag" title="Maximum 25 MB per upload">Max 25 MB</span>
                     </div>
+                    <div style="margin-top:8px; font-size:11.5px; color:var(--text-dim); display:flex; flex-wrap:wrap; justify-content:center; gap:8px; align-items:center;">
+                        <span>Templates:</span>
+                        <a href="/static/templates/sample_trial_balance.csv" download="sample_trial_balance.csv" class="dropzone-template-link" style="color:#059669; font-weight:600; text-decoration:underline;">Trial Balance (.csv)</a>
+                        <span>&middot;</span>
+                        <a href="/static/templates/sample_company_input.json" download="sample_company_input.json" class="dropzone-template-link" style="color:#059669; font-weight:600; text-decoration:underline;">3-Statement (.json)</a>
+                    </div>
+                    <div id="dropzone-inline-error" role="alert" hidden style="margin-top:10px; padding:8px 12px; border-radius:8px; background:rgba(220,38,38,0.08); border:1px solid rgba(220,38,38,0.28); color:#991B1B; font-size:12px; font-weight:500; text-align:left;"></div>
                     <input type="file" id="file-input" style="display: none;" accept=".xlsx,.xls,.csv,.json,.pdf" aria-label="Select financial model file">
                 </div>
             </div>

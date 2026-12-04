@@ -29,12 +29,15 @@ def _prepare_output(engine_output: dict, normalized_financials) -> dict:
 
     hist_periods = data.get("periods", [])
 
+    def _num(v) -> float:
+        return float(v) if v is not None else 0.0
+
     # Ensure historical gross_profit, EBITDA, and PAT exist in data if not directly provided
     if not data.get("gross_profit"):
         rev_h = data.get("revenue", [])
         cogs_h = data.get("cogs", [0.0] * len(rev_h))
         if rev_h and cogs_h:
-            data["gross_profit"] = [r - c for r, c in zip(rev_h, cogs_h)]
+            data["gross_profit"] = [_num(r) - _num(c) for r, c in zip(rev_h, cogs_h)]
 
     if not data.get("ebitda"):
         rev_h = data.get("revenue", [])
@@ -42,7 +45,7 @@ def _prepare_output(engine_output: dict, normalized_financials) -> dict:
         emp_h = data.get("employee_costs", [0.0] * len(rev_h))
         opex_h = data.get("other_opex", [0.0] * len(rev_h))
         if rev_h:
-            data["ebitda"] = [r - c - e - o for r, c, e, o in zip(rev_h, cogs_h, emp_h, opex_h)]
+            data["ebitda"] = [_num(r) - _num(c) - _num(e) - _num(o) for r, c, e, o in zip(rev_h, cogs_h, emp_h, opex_h)]
 
     if not data.get("pat") and not data.get("net_income"):
         rev_h = data.get("revenue", [])
@@ -51,7 +54,7 @@ def _prepare_output(engine_output: dict, normalized_financials) -> dict:
         tax_h = data.get("tax", [0.0] * len(rev_h))
         eb_h = data.get("ebitda", [0.0] * len(rev_h))
         if eb_h:
-            data["pat"] = [eb - d - i - t for eb, d, i, t in zip(eb_h, dep_h, int_h, tax_h)]
+            data["pat"] = [_num(eb) - _num(d) - _num(i) - _num(t) for eb, d, i, t in zip(eb_h, dep_h, int_h, tax_h)]
 
     for s_name, s_data in list(engine_output.items()):
         if not isinstance(s_data, dict):
@@ -75,14 +78,14 @@ def _prepare_output(engine_output: dict, normalized_financials) -> dict:
             ]:
                 hist_vals = data.get(k, [])
                 proj_vals = getattr(mo, proj_attr, []) if mo else []
-                d = {p: (hist_vals[i] if i < len(hist_vals) else 0) for i, p in enumerate(hist_periods)}
+                d = {p: (_num(hist_vals[i]) if i < len(hist_vals) else 0.0) for i, p in enumerate(hist_periods)}
                 for i, p in enumerate(proj_periods):
-                    d[p] = proj_vals[i] if i < len(proj_vals) else 0
+                    d[p] = _num(proj_vals[i]) if i < len(proj_vals) else 0.0
                 is_dict[k] = d
 
             for k in ["employee_costs", "other_opex"]:
                 hist_vals = data.get(k, [])
-                is_dict[k] = {p: (hist_vals[i] if i < len(hist_vals) else 0) for i, p in enumerate(hist_periods)}
+                is_dict[k] = {p: (_num(hist_vals[i]) if i < len(hist_vals) else 0.0) for i, p in enumerate(hist_periods)}
 
             s_data["income_statement"] = is_dict
 
@@ -102,13 +105,13 @@ def _prepare_output(engine_output: dict, normalized_financials) -> dict:
             ]:
                 hist_vals = data.get(k, [])
                 proj_vals = getattr(mo, proj_attr, []) if mo else []
-                d = {p: (hist_vals[i] if i < len(hist_vals) else 0) for i, p in enumerate(hist_periods)}
+                d = {p: (_num(hist_vals[i]) if i < len(hist_vals) else 0.0) for i, p in enumerate(hist_periods)}
                 for i, p in enumerate(proj_periods):
-                    d[p] = proj_vals[i] if i < len(proj_vals) else 0
+                    d[p] = _num(proj_vals[i]) if i < len(proj_vals) else 0.0
                 bs_dict[k] = d
 
             capex_hist = data.get("capex", [])
-            bs_dict["capex"] = {p: (capex_hist[i] if i < len(capex_hist) else 0) for i, p in enumerate(hist_periods)}
+            bs_dict["capex"] = {p: (_num(capex_hist[i]) if i < len(capex_hist) else 0.0) for i, p in enumerate(hist_periods)}
             s_data["balance_sheet"] = bs_dict
 
         if not s_data.get("cash_flow"):
@@ -120,9 +123,9 @@ def _prepare_output(engine_output: dict, normalized_financials) -> dict:
             ]:
                 hist_vals = data.get(k, [])
                 proj_vals = getattr(mo, proj_attr, []) if mo else []
-                d = {p: (hist_vals[i] if i < len(hist_vals) else 0) for i, p in enumerate(hist_periods)}
+                d = {p: (_num(hist_vals[i]) if i < len(hist_vals) else 0.0) for i, p in enumerate(hist_periods)}
                 for i, p in enumerate(proj_periods):
-                    d[p] = proj_vals[i] if i < len(proj_vals) else 0
+                    d[p] = _num(proj_vals[i]) if i < len(proj_vals) else 0.0
                 cf_dict[k] = d
             s_data["cash_flow"] = cf_dict
 

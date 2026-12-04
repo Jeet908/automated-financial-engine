@@ -174,8 +174,13 @@ class FinancialEngine:
         if assump.cogs_pct_revenue is not None:
             cogs_pct_list = assump.cogs_pct_revenue
         else:
-            hist_gm = [(hist.revenue[i] - hist.cogs[i]) / hist.revenue[i] for i in range(len(hist.revenue))]
-            avg_gm = sum(hist_gm) / len(hist_gm)
+            hist_gm = [
+                ((hist.revenue[i] - hist.cogs[i]) / hist.revenue[i])
+                if hist.revenue[i] and abs(hist.revenue[i]) > 1e-12
+                else 0.0
+                for i in range(len(hist.revenue))
+            ]
+            avg_gm = sum(hist_gm) / len(hist_gm) if hist_gm else 0.0
             cogs_pct_list = [1.0 - avg_gm] * n_proj
 
         proj_cogs = [proj_rev[i] * cogs_pct_list[i] for i in range(n_proj)]

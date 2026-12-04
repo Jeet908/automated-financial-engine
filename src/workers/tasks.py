@@ -338,6 +338,7 @@ def generate_pack_task(
             return {"status": "error", "message": "Job not found"}
         tenant_id = job.tenant_id
         workspace = Path(job.workspace_path)
+        original_input_name = getattr(job, "input_name", None) or Path(input_path).name
         job.status = "running"
         job.updated_at = utc_now()
         db.commit()
@@ -345,10 +346,19 @@ def generate_pack_task(
     s3_active = object_store.is_s3_configured()
     t0 = time.time()
     try:
-        emit_job_progress(job_id, "ingestion", 15, "Extracting XBRL balance sheet tags & trial balance...", 0.2)
+        emit_job_progress(job_id, "ingestion", 15, f"Extracting financial statements from {original_input_name}...", 0.2)
         emit_job_progress(job_id, "statements", 32, "Solving 3-statement circularity & interest roll-forward...", 0.8)
         output_dir = workspace / "client_outbox"
-        pack = process_file(file_path=input_path, output_dir=str(output_dir))
+        inferred_name = Path(original_input_name).stem.replace("_", " ").strip() or "Uploaded Company"
+        import inspect
+        if "metadata_override" in inspect.signature(process_file).parameters:
+            pack = process_file(
+                file_path=input_path,
+                output_dir=str(output_dir),
+                metadata_override={"name": inferred_name},
+            )
+        else:
+            pack = process_file(file_path=input_path, output_dir=str(output_dir))
         emit_job_progress(job_id, "wacc_dcf", 50, "Running Hamada relevering & WACC cost of capital...", 1.4)
         emit_job_progress(job_id, "monte_carlo", 70, "Simulating 10,000 Monte Carlo stochastic scenarios...", 2.1)
         emit_job_progress(job_id, "invariants", 88, "Verifying 6 structural accounting invariant gates (0.000000e+00 error)...", 2.8)
@@ -516,6 +526,7 @@ def generate_pack_task(
                 curr_market = float(meta.get("current_market_price", mc_mean * 0.9))
                 prob_undervalued = round(float(np.mean(sim_prices > curr_market) * 100.0), 1)
                 p5 = round(float(np.percentile(sim_prices, 5)), 2)
+                p95 = round(float(np.percentile(sim_prices, 95)), 2)
                 median_p = round(float(np.median(sim_prices)), 2)
                 min_p = round(float(np.min(sim_prices)), 2)
                 max_p = round(float(np.max(sim_prices)), 2)
@@ -527,6 +538,8 @@ def generate_pack_task(
                     "min_price": min_p,
                     "max_price": max_p,
                     "p5_var": p5,
+                    "pct_5": p5,
+                    "pct_95": p95,
                     "prob_undervalued": prob_undervalued,
                     "histogram_bins": bins,
                     "histogram_counts": counts,
@@ -563,6 +576,7 @@ def generate_pack_task(
             },
             "accounting_audit": accounting_audit,
             "quant_review": preview.get("quant_review") or review_quant_anomalies(eng_out, meta),
+            "coa_mapping_report": pack.get("coa_mapping_report"),
             "sensitivity": sensitivity,
             "monte_carlo": monte_carlo,
             "dupont_roe": dupont_roe,

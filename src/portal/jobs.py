@@ -301,6 +301,10 @@ async def generate_pack(
                         _update_job(job.id, status="failed", error_code="upload_too_large")
                         raise HTTPException(status_code=413, detail=f"File is larger than the {max_mb:g} MB upload limit.")
                     target.write(chunk)
+            if size == 0:
+                input_path.unlink(missing_ok=True)
+                _update_job(job.id, status="failed", error_code="empty_upload")
+                raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes). Please upload a populated financial statement.")
         except OSError:
             logger.exception("Could not save an uploaded file for job %s.", job.id)
             input_path.unlink(missing_ok=True)
@@ -335,7 +339,7 @@ async def generate_pack(
             db.rollback()
         except Exception:
             pass
-        raise HTTPException(status_code=500, detail=f"Upload valuation pipeline initialization error: {exc}")
+        raise HTTPException(status_code=500, detail="Upload valuation pipeline initialization error.")
 
 
 @router.get("/jobs/{job_id}")
@@ -356,11 +360,19 @@ def get_job(
         result.pop("_s3_keys", None)
         result["account"] = account_summary(db, user)
 
+    _ERROR_GUIDANCE = {
+        "empty_upload": "The uploaded file was empty (0 bytes). Your monthly usage was not charged.",
+        "upload_too_large": "The uploaded file exceeded the 25 MB limit. Your monthly usage was not charged.",
+        "upload_validation_failed": "Could not detect valid financial statements (Revenue or Total Assets) in the uploaded file. Your monthly usage was not charged. Please download our .xlsx/.csv/.json template and retry.",
+    }
     return {
         "job_id": job.id,
         "status": job.status,
         "error": (
-            "The valuation could not be completed. Your monthly usage was not charged. Please try again."
+            _ERROR_GUIDANCE.get(
+                getattr(job, "error_code", None) or "",
+                "The valuation could not be completed. Your monthly usage was not charged. Please try again.",
+            )
             if job.status == "failed"
             else None
         ),

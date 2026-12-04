@@ -40,10 +40,19 @@ def build_working_capital_schedule(
     n_hist = len(hist_revenue)
     n_proj = len(proj_revenue)
 
-    # 1. Historical days calculation
-    hist_dso = [hist_ar[i] / hist_revenue[i] * 365.0 for i in range(n_hist)]
-    hist_dio = [hist_inv[i] / hist_cogs[i] * 365.0 for i in range(n_hist)]
-    hist_dpo = [hist_ap[i] / hist_cogs[i] * 365.0 for i in range(n_hist)]
+    # 1. Historical days calculation (safe against zero revenue/COGS for banks & services)
+    hist_dso = [
+        (hist_ar[i] / hist_revenue[i] * 365.0) if hist_revenue[i] and abs(hist_revenue[i]) > 1e-12 else 0.0
+        for i in range(n_hist)
+    ]
+    hist_dio = [
+        (hist_inv[i] / hist_cogs[i] * 365.0) if hist_cogs[i] and abs(hist_cogs[i]) > 1e-12 else 0.0
+        for i in range(n_hist)
+    ]
+    hist_dpo = [
+        (hist_ap[i] / hist_cogs[i] * 365.0) if hist_cogs[i] and abs(hist_cogs[i]) > 1e-12 else 0.0
+        for i in range(n_hist)
+    ]
 
     all_dso = hist_dso + list(proj_dso)
     all_dio = hist_dio + list(proj_dio)

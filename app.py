@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from src.ingestion.live_web_scraper import DOMAIN_CATALOG
-from src.portal import api_keys, auth, billing, diagnostics_routes, erp_routes, index_routes, jobs, saml_sso
+from src.portal import api_keys, auth, billing, datalake_routes, diagnostics_routes, erp_routes, index_routes, jobs, saml_sso
 from src.portal.database import database_ready, get_storage_backend, init_database, utc_now
 from src.portal.mailer import email_delivery_configured
 from src.portal.security import SESSION_COOKIE, load_session_secret
@@ -100,6 +100,7 @@ app.include_router(jobs.router)
 app.include_router(erp_routes.router)
 app.include_router(api_keys.router)
 app.include_router(diagnostics_routes.router)
+app.include_router(datalake_routes.router)
 app.include_router(index_routes.router)
 
 

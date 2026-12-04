@@ -93,7 +93,23 @@ class UniversalIngester:
         - Trailing footnote rows
         """
         import re
-        raw = pd.read_excel(path, sheet_name=0, header=None, dtype=str)
+        xl = pd.ExcelFile(path)
+        best_sheet = xl.sheet_names[0] if xl.sheet_names else 0
+        if len(xl.sheet_names) > 1:
+            fin_keywords = ("revenue", "sales", "ebitda", "assets", "equity", "liability", "liabilities", "cash", "profit", "income", "balance", "trial")
+            best_sheet_score = -1
+            for sname in xl.sheet_names:
+                try:
+                    preview = pd.read_excel(xl, sheet_name=sname, header=None, nrows=40, dtype=str)
+                    blob = " ".join(str(v).lower() for v in preview.values.ravel() if pd.notna(v))
+                    sc = sum(1 for kw in fin_keywords if kw in blob)
+                    if sc > best_sheet_score:
+                        best_sheet_score = sc
+                        best_sheet = sname
+                except Exception:
+                    continue
+
+        raw = pd.read_excel(xl, sheet_name=best_sheet, header=None, dtype=str)
         if raw.empty:
             return raw
 
@@ -168,7 +184,23 @@ class UniversalIngester:
 
     @staticmethod
     def _read_csv(path: Path) -> pd.DataFrame:
-        return pd.read_csv(path, dtype=str, encoding="utf-8-sig")
+        import csv as _csv
+
+        for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1", "utf-16"):
+            try:
+                sample = path.read_text(encoding=enc, errors="strict")[:8192]
+                if not sample.strip():
+                    raise ValueError(f"CSV file is empty: {path.name}")
+                sep = ","
+                try:
+                    dialect = _csv.Sniffer().sniff(sample, delimiters=",;\t|")
+                    sep = dialect.delimiter
+                except Exception:
+                    pass
+                return pd.read_csv(path, dtype=str, encoding=enc, sep=sep, on_bad_lines="skip")
+            except UnicodeDecodeError:
+                continue
+        raise ValueError(f"Could not decode CSV file '{path.name}' with UTF-8, CP1252, Latin-1, or UTF-16.")
 
     @staticmethod
     def _read_json(path: Path) -> pd.DataFrame:
@@ -201,34 +233,40 @@ class UniversalIngester:
                 "(Restart the Python interpreter after installation.)"
             ) from exc
 
-        doc = fitz.open(str(path))
         all_rows: list = []
+        raw_text_len = 0
+        with fitz.open(str(path)) as doc:
+            if getattr(doc, "is_encrypted", False):
+                raise ValueError("PDF is password-protected/encrypted. Please upload an unlocked text-based PDF.")
 
-        for page in doc:
-            # find_tables is available in PyMuPDF >= 1.23
-            page_rows: list = []
-            if hasattr(page, "find_tables"):
-                tables = page.find_tables()
-                for table in tables.tables:
-                    page_rows.extend(table.extract())
+            for page in doc:
+                text = page.get_text("text") or ""
+                raw_text_len += len(text.strip())
+                page_rows: list = []
+                if hasattr(page, "find_tables"):
+                    tables = page.find_tables()
+                    for table in tables.tables:
+                        page_rows.extend(table.extract())
 
-            if page_rows:
-                all_rows.extend(page_rows)
-            else:
-                # Fallback: parse multi-space/tab-delimited financial rows from raw text
-                import re
-                text = page.get_text("text")
-                for line in text.split("\n"):
-                    stripped = line.strip()
-                    if not stripped:
-                        continue
-                    cols = [c.strip() for c in re.split(r"\s{2,}|\t+", stripped) if c.strip()]
-                    all_rows.append(cols if len(cols) >= 2 else [stripped])
+                if page_rows:
+                    all_rows.extend(page_rows)
+                else:
+                    import re
+                    for line in text.split("\n"):
+                        stripped = line.strip()
+                        if not stripped:
+                            continue
+                        cols = [c.strip() for c in re.split(r"\s{2,}|\t+", stripped) if c.strip()]
+                        all_rows.append(cols if len(cols) >= 2 else [stripped])
 
-        doc.close()
+        if raw_text_len == 0 and not all_rows:
+            raise ValueError(
+                "Scanned or image-only PDF detected (no selectable text). "
+                "Please export a text-based PDF, Excel (.xlsx), or CSV from your accounting software."
+            )
 
         if not all_rows:
-            raise ValueError(f"No tables found in PDF: {path}")
+            raise ValueError(f"No financial tables found in PDF: {path.name}")
 
         # Determine header from first row
         headers = [str(h) if h else f"col_{i}" for i, h in enumerate(all_rows[0])]

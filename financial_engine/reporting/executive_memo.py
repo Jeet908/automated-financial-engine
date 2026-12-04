@@ -107,8 +107,8 @@ The Automated Financial Modeling & Valuation Engine has completed a 100% zero-to
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Implied Price** | **{meta.currency.value} {dcf.value_per_share:.0f}** | {meta.currency.value} {comps.implied_price_per_share:.0f} | — | {meta.currency.value} {mc.median_price:.0f} | {meta.currency.value} {scenarios.expected_value_per_share:.0f} |
 | **Enterprise Value** | {dcf.enterprise_value:,.1f} | {comps.implied_ev_median:,.1f} | {lbo.entry_enterprise_value:,.1f} | — | — |
-| **Key Multiple** | {dcf.enterprise_value / ebitda_last:.1f}x EV/EBITDA | {comps.ev_ebitda_stats.median:.1f}x EV/EBITDA | {lbo.moic:.2f}x MoIC | — | — |
-| **Implied Return** | {upside:+.1f}% | {((comps.implied_price_per_share/curr_p)-1)*100:+.1f}% | {lbo.irr*100:.1f}% IRR | — | {((scenarios.expected_value_per_share/curr_p)-1)*100:+.1f}% |
+| **Key Multiple** | {(f"{dcf.enterprise_value / ebitda_last:.1f}x" if ebitda_last else "N/A")} EV/EBITDA | {comps.ev_ebitda_stats.median:.1f}x EV/EBITDA | {lbo.moic:.2f}x MoIC | — | — |
+| **Implied Return** | {upside:+.1f}% | {(f"{((comps.implied_price_per_share/curr_p)-1)*100:+.1f}%" if curr_p else "N/A")} | {lbo.irr*100:.1f}% IRR | — | {(f"{((scenarios.expected_value_per_share/curr_p)-1)*100:+.1f}%" if curr_p else "N/A")} |
 
 The LBO column reports sponsor returns and enterprise value, not a per-share valuation.
 

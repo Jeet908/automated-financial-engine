@@ -171,7 +171,8 @@ class ThreeStatementModel:
             nfa = prev_nfa + capex - depreciation
 
             # ── Debt Schedule ────────────────────────────────────────────────
-            debt = max(prev_debt - debt_repay, 0.0)
+            actual_debt_repay = min(prev_debt, max(0.0, debt_repay))
+            debt = max(prev_debt - actual_debt_repay, 0.0)
 
             # ── Dividends & Retained Earnings ────────────────────────────────
             dividends = pat * div_payout
@@ -199,7 +200,7 @@ class ThreeStatementModel:
 
             cfo = pat + depreciation - delta_nwc
             cfi = -capex - (other_assets - prev_other_assets)
-            cff = -debt_repay - dividends + (other_liab - prev_other_liab)
+            cff = -actual_debt_repay - dividends + (other_liab - prev_other_liab)
             opening_cash = prev_cash
             net_change = cfo + cfi + cff
             closing_cash = opening_cash + net_change

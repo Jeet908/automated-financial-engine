@@ -265,9 +265,9 @@ class ExecutivePackCompiler:
         hist_periods = all_periods[:n_hist] if all_periods else []
         last_hist_p = hist_periods[-1] if hist_periods else (all_periods[0] if all_periods else None)
 
-        last_rev = rev_dict.get(last_hist_p, 0.0) if last_hist_p else 0.0
-        last_ebitda = ebitda_dict.get(last_hist_p, 0.0) if last_hist_p else 0.0
-        last_net_income = pat_dict.get(last_hist_p, 0.0) if last_hist_p else 0.0
+        last_rev = (rev_dict.get(last_hist_p, 0.0) if last_hist_p else 0.0) or 0.0
+        last_ebitda = (ebitda_dict.get(last_hist_p, 0.0) if last_hist_p else 0.0) or 0.0
+        last_net_income = (pat_dict.get(last_hist_p, 0.0) if last_hist_p else 0.0) or 0.0
 
         preview = {
             "ev_base": float(dcf_base.get("enterprise_value", 0.0)),
@@ -367,24 +367,29 @@ class ExecutivePackCompiler:
         cfo = cf.get("cfo", {})
         capex = bs.get("capex", {})
 
+        def _clean_map(d: Any) -> dict:
+            if not isinstance(d, dict):
+                return {}
+            return {k: (float(v) if v is not None else 0.0) for k, v in d.items()}
+
         return {
             "hist_periods": hist_periods,
             "proj_periods": proj_periods,
             "all_periods": all_periods,
-            "revenue": rev,
-            "cogs": cogs,
-            "gross_profit": gp,
-            "ebitda": ebitda,
-            "ebit": ebit,
-            "pat": pat,
-            "receivables": rec,
-            "inventory": inv,
-            "payables": pay,
-            "cash": cash,
-            "debt": debt,
-            "equity": eq,
-            "cfo": cfo,
-            "capex": capex,
+            "revenue": _clean_map(rev),
+            "cogs": _clean_map(cogs),
+            "gross_profit": _clean_map(gp),
+            "ebitda": _clean_map(ebitda),
+            "ebit": _clean_map(ebit),
+            "pat": _clean_map(pat),
+            "receivables": _clean_map(rec),
+            "inventory": _clean_map(inv),
+            "payables": _clean_map(pay),
+            "cash": _clean_map(cash),
+            "debt": _clean_map(debt),
+            "equity": _clean_map(eq),
+            "cfo": _clean_map(cfo),
+            "capex": _clean_map(capex),
             "model_output": mo,
         }
 
@@ -482,21 +487,23 @@ class ExecutivePackCompiler:
 
         # ── PAGE 1: Header ──────────────────────────────────────────────────
         company_name = metadata.get("name", "Enterprise")
-        ticker = metadata.get("ticker", "INFY")
-        std_name = metadata.get("display_standard", "Ind AS")
-        currency = metadata.get("currency", "INR")
-        unit = metadata.get("unit", "Crores")
-        val_date = metadata.get("valuation_date", datetime.date.today().strftime("%B %d, %Y"))
+        from xml.sax.saxutils import escape as _xml_escape
+
+        ticker = str(metadata.get("ticker") or "PRIVATE")
+        std_name = str(metadata.get("display_standard", "Ind AS"))
+        currency = str(metadata.get("currency", "INR"))
+        unit = str(metadata.get("unit", "Crores"))
+        val_date = str(metadata.get("valuation_date", datetime.date.today().strftime("%B %d, %Y")))
 
         header_left = Paragraph(
-            f"<b><font size='15' color='#0F172A'>{company_name}</font></b><br/>"
-            f"<font size='8.5' color='#64748B'>Ticker: <b>{ticker}</b> &nbsp;|&nbsp; "
-            f"Accounting: <b>{std_name}</b> &nbsp;|&nbsp; Currency: <b>{currency} ({unit})</b></font>",
+            f"<b><font size='15' color='#0F172A'>{_xml_escape(str(company_name))}</font></b><br/>"
+            f"<font size='8.5' color='#64748B'>Ticker: <b>{_xml_escape(ticker)}</b> &nbsp;|&nbsp; "
+            f"Accounting: <b>{_xml_escape(std_name)}</b> &nbsp;|&nbsp; Currency: <b>{_xml_escape(currency)} ({_xml_escape(unit)})</b></font>",
             title_style,
         )
         header_right = Paragraph(
-            f"<div align='right'><font size='8' color='#64748B'>Valuation Date: <b>{val_date}</b></font><br/>"
-            f"<font size='10' color='#2563EB'><b>MarketLens Analytics</b></font><br/>"
+            f"<div align='right'><font size='8' color='#64748B'>Valuation Date: <b>{_xml_escape(val_date)}</b></font><br/>"
+            f"<font size='10' color='#059669'><b>ValuCore Analytics</b></font><br/>"
             f"<font size='7.5' color='#64748B'>Institutional Valuation Platform</font></div>",
             subtitle_style,
         )
@@ -547,18 +554,19 @@ class ExecutivePackCompiler:
         row_roe = ["ROE / ROCE %"]
 
         for i, p in enumerate(periods):
-            r = fin["revenue"].get(p, 0.0)
-            c = fin["cogs"].get(p, 0.0)
-            gp_val = fin["gross_profit"].get(p, r - c)
-            eb_val = fin["ebitda"].get(p, 0.0)
-            ni_val = fin["pat"].get(p, 0.0)
+            r = float(fin["revenue"].get(p, 0.0) or 0.0)
+            c = float(fin["cogs"].get(p, 0.0) or 0.0)
+            gp_raw = fin["gross_profit"].get(p)
+            gp_val = float(gp_raw) if gp_raw is not None else (r - c)
+            eb_val = float(fin["ebitda"].get(p, 0.0) or 0.0)
+            ni_val = float(fin["pat"].get(p, 0.0) or 0.0)
 
             # Revenue
             row_rev.append(_fmt_currency(r, 1))
 
             # Growth
             if i > 0:
-                prev_r = fin["revenue"].get(periods[i - 1], 0.0)
+                prev_r = float(fin["revenue"].get(periods[i - 1], 0.0) or 0.0)
                 g = (r - prev_r) / prev_r if prev_r else 0.0
                 row_growth.append(_fmt_pct(g, 1))
             else:
@@ -854,8 +862,8 @@ class ExecutivePackCompiler:
         fig, ax1 = plt.subplots(figsize=(7.2, 2.2), facecolor="white")
         x = np.arange(len(periods))
 
-        rev_vals = [float(fin["revenue"].get(p, 0.0)) for p in periods]
-        ebitda_vals = [float(fin["ebitda"].get(p, 0.0)) for p in periods]
+        rev_vals = [float(fin["revenue"].get(p, 0.0) or 0.0) for p in periods]
+        ebitda_vals = [float(fin["ebitda"].get(p, 0.0) or 0.0) for p in periods]
 
         bar_colors = ["#2563EB" if str(p).endswith(('A', 'a', 'H', 'h')) else "#60A5FA" for p in periods]
 
@@ -897,11 +905,11 @@ class ExecutivePackCompiler:
         row_ccc = ["Cash Conversion Cycle (CCC)"]
 
         for p in periods:
-            r = fin["revenue"].get(p, 0.0)
-            c = fin["cogs"].get(p, 0.0)
-            rec = fin["receivables"].get(p, 0.0)
-            inv = fin["inventory"].get(p, 0.0)
-            pay = fin["payables"].get(p, 0.0)
+            r = float(fin["revenue"].get(p, 0.0) or 0.0)
+            c = float(fin["cogs"].get(p, 0.0) or 0.0)
+            rec = float(fin["receivables"].get(p, 0.0) or 0.0)
+            inv = float(fin["inventory"].get(p, 0.0) or 0.0)
+            pay = float(fin["payables"].get(p, 0.0) or 0.0)
 
             dso = (rec / r * 365.0) if r else 45.0
             dio = (inv / c * 365.0) if c else 30.0
@@ -1583,14 +1591,15 @@ class ExecutivePackCompiler:
         r_cash = ["Cash & Equivalents"]
 
         for i, p in enumerate(all_p):
-            r = fin["revenue"].get(p, 0.0)
-            c = fin["cogs"].get(p, 0.0)
-            gp = fin["gross_profit"].get(p, r - c)
-            eb = fin["ebitda"].get(p, 0.0)
-            ebt = fin["ebit"].get(p, 0.0)
-            ni = fin["pat"].get(p, 0.0)
-            cf_val = fin["cfo"].get(p, 0.0)
-            cx = fin["capex"].get(p, 0.0)
+            r = float(fin["revenue"].get(p, 0.0) or 0.0)
+            c = float(fin["cogs"].get(p, 0.0) or 0.0)
+            gp_raw = fin["gross_profit"].get(p)
+            gp = float(gp_raw) if gp_raw is not None else (r - c)
+            eb = float(fin["ebitda"].get(p, 0.0) or 0.0)
+            ebt = float(fin["ebit"].get(p, 0.0) or 0.0)
+            ni = float(fin["pat"].get(p, 0.0) or 0.0)
+            cf_val = float(fin["cfo"].get(p, 0.0) or 0.0)
+            cx = float(fin["capex"].get(p, 0.0) or 0.0)
             fcf = cf_val - cx
 
             r_rev.append(_fmt_currency(r, 1))
@@ -1604,13 +1613,13 @@ class ExecutivePackCompiler:
 
             if mo and i >= n_hist:
                 proj_i = i - n_hist
-                ast = mo.bs_total_assets[proj_i] if proj_i < len(mo.bs_total_assets) else 0.0
-                dbt = mo.bs_debt[proj_i] if proj_i < len(mo.bs_debt) else 0.0
-                csh = mo.bs_cash[proj_i] if proj_i < len(mo.bs_cash) else 0.0
+                ast = float(mo.bs_total_assets[proj_i] or 0.0) if proj_i < len(mo.bs_total_assets) else 0.0
+                dbt = float(mo.bs_debt[proj_i] or 0.0) if proj_i < len(mo.bs_debt) else 0.0
+                csh = float(mo.bs_cash[proj_i] or 0.0) if proj_i < len(mo.bs_cash) else 0.0
             else:
-                ast = fin["debt"].get(p, 0.0) + fin["equity"].get(p, 0.0)
-                dbt = fin["debt"].get(p, 0.0)
-                csh = fin["cash"].get(p, 0.0)
+                ast = float(fin["debt"].get(p, 0.0) or 0.0) + float(fin["equity"].get(p, 0.0) or 0.0)
+                dbt = float(fin["debt"].get(p, 0.0) or 0.0)
+                csh = float(fin["cash"].get(p, 0.0) or 0.0)
 
             r_assets.append(_fmt_currency(ast, 1))
             r_debt.append(_fmt_currency(dbt, 1))

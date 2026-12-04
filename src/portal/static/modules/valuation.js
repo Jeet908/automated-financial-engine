@@ -290,27 +290,77 @@ export async function triggerLiveScrape() {
     }
 }
 
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const ALLOWED_UPLOAD_EXTS = new Set(['.xlsx', '.xls', '.csv', '.json', '.pdf']);
+
+function clearDropzoneError() {
+    const el = document.getElementById('dropzone-inline-error');
+    if (el) {
+        el.hidden = true;
+        el.textContent = '';
+    }
+}
+
+function showDropzoneError(message) {
+    const el = document.getElementById('dropzone-inline-error');
+    if (el) {
+        el.textContent = message;
+        el.hidden = false;
+    }
+    showError(message);
+}
+
 export async function handleUpload(file) {
     const state = appState.getState();
-    if (state.analysisBusy) return;
+    const fileInput = document.getElementById('file-input');
+    if (state.analysisBusy) {
+        showToast('A valuation job is currently running. Please wait for it to finish.', 'info');
+        if (fileInput) fileInput.value = '';
+        return;
+    }
+    if (!file) return;
+
+    clearDropzoneError();
+    const fileName = String(file.name || 'upload');
+    const dotIdx = fileName.lastIndexOf('.');
+    const ext = dotIdx >= 0 ? fileName.slice(dotIdx).toLowerCase() : '';
+    if (!ALLOWED_UPLOAD_EXTS.has(ext)) {
+        showDropzoneError(`Unsupported file format (${ext || 'unknown'}). Please upload .xlsx, .xls, .csv, .json, or .pdf (or download a sample template above).`);
+        if (fileInput) fileInput.value = '';
+        return;
+    }
+    if (file.size === 0) {
+        showDropzoneError(`"${fileName}" is empty (0 bytes). Please upload a populated financial statement.`);
+        if (fileInput) fileInput.value = '';
+        return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+        showDropzoneError(`"${fileName}" (${sizeMb} MB) exceeds the 25 MB upload limit. Please remove unused tabs/images and retry.`);
+        if (fileInput) fileInput.value = '';
+        return;
+    }
 
     const account = state.currentAccount;
     const guestUsed = document.cookie.includes('marketlens_guest_run=1') || localStorage.getItem('marketlens_guest_run') === '1';
     const limitReached = Boolean(account && account.plan && account.plan.remaining_this_month <= 0);
 
     if (!account && guestUsed) {
+        appState.setState({ pendingUploadFile: file, pendingAction: 'upload' });
         openTrialUpgradeModal();
+        if (fileInput) fileInput.value = '';
         return;
     }
     if (account && limitReached) {
         showToast('Monthly valuation limit reached. Please choose an upgraded plan below.', 'error');
         const plansSec = document.querySelector('.plans-card') || document.getElementById('plans-heading');
         if (plansSec) plansSec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (fileInput) fileInput.value = '';
         return;
     }
 
     clearError();
-    appState.setState({ analysisBusy: true });
+    appState.setState({ analysisBusy: true, pendingUploadFile: null, pendingAction: null });
     setAccess(account);
 
     const processFlow = document.getElementById('process-flow');
@@ -321,12 +371,11 @@ export async function handleUpload(file) {
     const stepLabel1 = document.getElementById('step-label-1');
     if (stepLabel1) stepLabel1.textContent = 'Validating and storing the file privately';
     const progMsg = document.getElementById('progress-message');
-    if (progMsg) progMsg.textContent = 'Submitting a private valuation job.';
+    if (progMsg) progMsg.textContent = `Uploading "${fileName}" for private 6-gate valuation...`;
     setStep(1);
 
     const formData = new FormData();
     formData.append('file', file);
-    const fileInput = document.getElementById('file-input');
 
     try {
         const uploadAccount = appState.getState().currentAccount;
@@ -353,10 +402,19 @@ export async function handleUpload(file) {
         await refreshAccount();
     } catch (error) {
         const errAccount = appState.getState().currentAccount;
-        if (!errAccount && error.status === 401) {
-            showAuthPanel('register');
+        const isGuestLimit = error.status === 401 || (error.message && error.message.includes('Guest valuation limit'));
+        const isQuotaLimit = error.status === 429 || (error.message && error.message.includes('valuation(s) for this month'));
+
+        if (isGuestLimit || (!errAccount && isQuotaLimit)) {
+            appState.setState({ pendingUploadFile: file, pendingAction: 'upload' });
+            openTrialUpgradeModal();
+        } else if (isQuotaLimit) {
+            showToast('Monthly valuation limit reached. Please choose an upgraded plan below.', 'error');
+            const plansSec = document.querySelector('.plans-card') || document.getElementById('plans-heading');
+            if (plansSec) plansSec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+            showDropzoneError(`File processing failed: ${error.message}`);
         }
-        showError(`File processing failed: ${error.message}`);
         if (processFlow) processFlow.style.display = 'none';
     } finally {
         appState.setState({ analysisBusy: false });
@@ -1434,8 +1492,15 @@ export function initValuation() {
                 showToast('14-Day Free Trial Activated! 5 valuation credits ready.', 'success');
                 await refreshAccount();
 
-                // Automatically resume the valuation the user requested
-                triggerLiveScrape();
+                // Automatically resume the valuation (upload or live ticker) the user requested
+                const pendingState = appState.getState();
+                if (pendingState.pendingAction === 'upload' && pendingState.pendingUploadFile) {
+                    const queuedFile = pendingState.pendingUploadFile;
+                    appState.setState({ pendingUploadFile: null, pendingAction: null });
+                    handleUpload(queuedFile);
+                } else {
+                    triggerLiveScrape();
+                }
             } catch (err) {
                 if (feedback) {
                     feedback.textContent = err.message || 'Could not activate trial. Please try again.';
@@ -1468,6 +1533,9 @@ export function initValuation() {
         });
         dropzone.addEventListener('drop', event => {
             if (event.dataTransfer && event.dataTransfer.files.length) {
+                if (event.dataTransfer.files.length > 1) {
+                    showToast(`Multiple files dropped (${event.dataTransfer.files.length}). Processing the first file: ${event.dataTransfer.files[0].name}`, 'info');
+                }
                 handleUpload(event.dataTransfer.files[0]);
             }
         });
@@ -1478,6 +1546,10 @@ export function initValuation() {
             }
         });
         dropzone.addEventListener('click', event => {
+            if (event.target && event.target.closest('.dropzone-template-link')) {
+                event.stopPropagation();
+                return;
+            }
             if (event.target !== fileInput && !fileInput.disabled) {
                 fileInput.click();
             }

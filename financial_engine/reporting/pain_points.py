@@ -147,8 +147,8 @@ def diagnose(model_data: Dict[str, Any], wacc: float = 0.10) -> PainPointReport:
         last_inv = _safe_last(inv)
         last_ap = _safe_last(ap)
 
-        daily_rev = last_rev / 365.0 if last_rev > 0 else 1.0
-        daily_cogs = last_cogs / 365.0 if last_cogs > 0 else 1.0
+        daily_rev = last_rev / 365.0 if last_rev > 0 else 0.0
+        daily_cogs = last_cogs / 365.0 if last_cogs > 0 else 0.0
 
         dso = (last_ar / daily_rev) if daily_rev > 0 else 0.0
         dio = (last_inv / daily_cogs) if daily_cogs > 0 else 0.0

@@ -137,7 +137,7 @@ def build_schedules(wb, engine_output: dict):
         is_hist = c_idx < 2 + len(hist_periods)
 
         if c_idx == 2:
-            opening = bs.get("net_fixed_assets", {}).get(all_periods[0] if all_periods else 0, 0)
+            opening = float(bs.get("net_fixed_assets", {}).get(all_periods[0] if all_periods else 0, 0) or 0.0)
             ws.cell(FA_ROWS["Opening NB"], c_idx, opening).font = Font(color=S.BLUE)
             ws.cell(FA_ROWS["Opening NB"], c_idx).number_format = S.currency_format
         else:
@@ -146,7 +146,8 @@ def build_schedules(wb, engine_output: dict):
             ws.cell(FA_ROWS["Opening NB"], c_idx).number_format = S.currency_format
 
         if is_hist:
-            capex_val = -bs.get("capex", {}).get(all_periods[c_idx - 2] if len(all_periods) > c_idx - 2 else 0, 0)
+            raw_capex = bs.get("capex", {}).get(all_periods[c_idx - 2] if len(all_periods) > c_idx - 2 else 0, 0)
+            capex_val = -float(raw_capex or 0.0)
             ws.cell(FA_ROWS["CapEx"], c_idx, capex_val).font = Font(color=S.BLUE)
         else:
             ws.cell(FA_ROWS["CapEx"], c_idx,
@@ -154,7 +155,8 @@ def build_schedules(wb, engine_output: dict):
         ws.cell(FA_ROWS["CapEx"], c_idx).number_format = S.currency_format
 
         if is_hist:
-            da_val = inc.get("depreciation", {}).get(all_periods[c_idx - 2] if len(all_periods) > c_idx - 2 else 0, 0)
+            raw_da = inc.get("depreciation", {}).get(all_periods[c_idx - 2] if len(all_periods) > c_idx - 2 else 0, 0)
+            da_val = float(raw_da or 0.0)
             ws.cell(FA_ROWS["Depreciation"], c_idx, da_val).font = Font(color=S.BLUE)
         else:
             ws.cell(FA_ROWS["Depreciation"], c_idx,

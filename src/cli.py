@@ -55,15 +55,32 @@ def process_file(
         raise FileNotFoundError(f"Input file not found: {file_path}")
 
     print(f"[*] Ingesting: {path.name}")
-    # If it's a fixture JSON directly, load it
+    # If it's a canonical fixture JSON directly, load it; otherwise run UniversalIngester
+    use_ingester = True
     if path.suffix.lower() == ".json":
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        metadata = data.get("metadata", {"name": path.stem})
-        normalized = data
-    else:
+        try:
+            with open(path, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and (
+                isinstance(data.get("revenue"), list) or "metadata" in data
+            ):
+                metadata = data.get("metadata", {"name": path.stem})
+                normalized = data
+                use_ingester = False
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON file '{path.name}': {exc}") from exc
+
+    if use_ingester:
         ingester = UniversalIngester()
         norm_result = ingester.ingest_file(str(path))
+        has_rev = any(v is not None for v in getattr(norm_result, "revenue", []))
+        has_assets = any(v is not None for v in getattr(norm_result, "total_assets", []))
+        if not has_rev and not has_assets:
+            raise ValueError(
+                f"Could not detect Revenue or Total Assets in '{path.name}'. "
+                "Ensure Column A contains account labels (e.g. Revenue, Cash, Total Assets) "
+                "and subsequent columns contain numeric periods (or Debit/Credit Trial Balance columns)."
+            )
         normalized = norm_result
         metadata = {
             "name": getattr(norm_result, "company_name", None) or path.stem,

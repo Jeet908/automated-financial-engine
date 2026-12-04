@@ -136,9 +136,9 @@ class DriverCalibrator:
             debt_repayment_annual = 30.0
 
         # --- Depreciation rate on opening NFA ---
-        nfa = hist.get("net_fixed_assets") or []
+        nfa = _safe(hist.get("net_fixed_assets") or [])
         if nfa and len(nfa) >= 2:
-            dep_rates = [d / n for d, n in zip(dep[1:], nfa[:-1]) if n > 0]
+            dep_rates = [d / n for d, n in zip(dep[1:], nfa[:-1]) if n is not None and n > 0]
             dep_rate = sum(dep_rates) / len(dep_rates) if dep_rates else 0.10
         else:
             dep_rate = 0.10

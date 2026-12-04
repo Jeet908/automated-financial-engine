@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "name": "Apex Precision Systems Ltd",
+    "ticker": "APEX",
+    "standard": "IND_AS",
+    "currency": "INR",
+    "unit": "Crores",
+    "fy_end_month": 3
+  },
+  "periods": ["FY23A", "FY24A", "FY25A"],
+  "revenue": [850.0, 1020.0, 1248.0],
+  "cogs": [490.0, 585.0, 716.1],
+  "employee_costs": [88.0, 104.0, 120.6],
+  "other_expenses": [105.0, 125.0, 147.9],
+  "depreciation": [32.0, 38.0, 43.0],
+  "interest": [18.0, 20.0, 23.0],
+  "tax": [29.0, 37.0, 48.5],
+  "dividends": [14.0, 18.0, 22.0],
+  "cash": [180.0, 220.0, 269.5],
+  "receivables": [110.0, 130.0, 153.3],
+  "inventory": [75.0, 86.0, 98.1],
+  "net_fixed_assets": [380.0, 420.0, 465.0],
+  "other_assets": [45.0, 52.0, 60.0],
+  "payables": [85.0, 100.0, 117.7],
+  "debt": [210.0, 195.0, 184.0],
+  "other_liabilities": [35.0, 40.0, 44.2],
+  "share_capital": [200.0, 200.0, 200.0],
+  "retained_earnings": [260.0, 373.0, 500.0],
+  "capex": [55.0, 62.0, 68.0]
+}

@@ -101,9 +101,9 @@ _ROW_PATTERNS: Dict[str, List[str]] = {
     "ebit":           [r"\bebit\b", r"operating profit", r"profit from operations", r"operating income"],
     "interest":       [r"finance costs?", r"interest (expense|cost|paid)", r"borrowing cost", r"interest on"],
     "pbt":            [r"profit before exceptional items (and|&) tax", r"profit before tax",
-                       r"\bpbt\b", r"income before tax"],
-    "tax":            [r"tax expenses?", r"provision for tax", r"\btax\b", r"income tax",
-                       r"current tax", r"deferred tax"],
+                       r"\bpbt\b", r"income before tax", r"pre-?tax (income|profit)"],
+    "tax":            [r"tax expenses?", r"provision for (income )?tax", r"income tax( expense)?",
+                       r"current tax", r"deferred tax", r"\btax\b"],
     "pat":            [r"profit for the (year|period)", r"profit / \(loss\) for the period",
                        r"profit after tax", r"\bpat\b", r"net (profit|income|loss)", r"net earnings"],
 
@@ -111,9 +111,9 @@ _ROW_PATTERNS: Dict[str, List[str]] = {
     "cash":           [r"cash and bank balances?", r"cash and cash equiv", r"balances with banks",
                        r"bank balance", r"\bcash\b"],
     "receivables":    [r"trade receivables?", r"accounts receiv", r"sundry debtors?", r"debtors"],
-    "inventory":      [r"inventories", r"\binventor", r"stock-in-trade", r"\bstock\b"],
+    "inventory":      [r"^inventories$", r"inventories", r"\binventor", r"stock-in-trade", r"\bstock\b"],
     "net_fixed_assets": [r"property, plant and equipment", r"property plant", r"net (fixed asset|block|property)",
-                          r"ppe", r"tangible asset", r"fixed assets?"],
+                          r"\bppe\b", r"net ppe", r"tangible asset", r"fixed assets?"],
     "other_assets":   [r"other.*asset", r"other non-current", r"other current",
                        r"loans and advances", r"other financial asset", r"capital work-in-progress",
                        r"cwip", r"intangible"],
@@ -122,7 +122,7 @@ _ROW_PATTERNS: Dict[str, List[str]] = {
     # Balance Sheet – L&E
     "payables":       [r"trade payables?", r"accounts payable", r"sundry creditors?", r"creditors"],
     "debt":           [r"borrowings?", r"long-term borrowings?", r"short-term borrowings?",
-                       r"\bdebt\b", r"loan", r"secured loan", r"unsecured loan", r"term loan",
+                       r"long term debt", r"\bdebt\b", r"notes payable", r"secured loan", r"unsecured loan", r"term loan",
                        r"finance lease", r"debt obligations?"],
     "other_liabilities": [r"other.*liabilit", r"other non-current", r"other current",
                            r"provisions", r"deferred liabilit", r"deferred tax liabilit"],
@@ -131,8 +131,7 @@ _ROW_PATTERNS: Dict[str, List[str]] = {
                            r"profit and loss (account|reserve)", r"accumulated (profit|deficit|other)"],
     "total_equity":   [r"total equity", r"shareholders.? funds", r"shareholders.? equity",
                        r"stockholders.? equity", r"net worth"],
-    "total_liab_equity": [r"total equity and liabilities", r"total liabilities and equity",
-                          r"total (liabilit|equity and liabilit|liab)"],
+    "total_liab_equity": [r"total equity and liabilities", r"total liabilities and (shareholders.? |stockholders.? )?equity"],
 
     # Cash Flow
     "cfo":            [r"(cash|net cash).*(operat)", r"operating activities"],
@@ -149,15 +148,69 @@ _ROW_PATTERNS: Dict[str, List[str]] = {
 }
 
 
-def _match_row(label: str, patterns: List[str]) -> bool:
+_ROW_EXCLUSIONS: Dict[str, List[str]] = {
+    "tax": [r"before tax", r"\bpbt\b", r"pre-?tax", r"\bebt\b", r"deferred tax asset", r"deferred tax liab"],
+    "inventory": [r"changes? in inventor", r"increase.*inventor", r"decrease.*inventor"],
+    "debt": [r"loans and advances", r"interest"],
+}
+
+
+def _match_row(label: str, patterns: List[str], field: str = "") -> bool:
     label_lower = label.lower().strip()
+    exclusions = _ROW_EXCLUSIONS.get(field, [])
+    if any(re.search(ex, label_lower) for ex in exclusions):
+        return False
     return any(re.search(p, label_lower) for p in patterns)
+
+
+def _parse_financial_number(raw: Any) -> Optional[float]:
+    """Parses formatted accounting numbers: $1,234.50, (450.00), ₹2,400, 12.5 Cr, —, NIL."""
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        import math
+        return None if math.isnan(float(raw)) else float(raw)
+
+    s = str(raw).strip()
+    if not s:
+        return None
+    low = s.lower()
+    if low in {"-", "--", "---", "–", "—", "nan", "none", "null", "nil", "n/a", "na"}:
+        return None
+
+    neg = False
+    # Parentheses negative: "(1,234.50)", "$(450)", "( 450 )"
+    if s.startswith("(") and s.endswith(")"):
+        neg = True
+        s = s[1:-1].strip()
+    elif re.match(r"^[^\d\-−]*\(.+\)$", s):
+        neg = True
+        s = s.replace("(", "").replace(")", "").strip()
+
+    s = s.replace("\u2212", "-")  # Unicode minus
+    if s.startswith("-"):
+        neg = not neg
+        s = s[1:].strip()
+
+    # Strip trailing Cr / Dr accounting indicators or %
+    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"^(rs\.?|inr|usd|eur|gbp|jpy|sgd|aud|cad|chf|₹|\$|€|£|¥)\s*", "", s, flags=re.IGNORECASE)
+    s = s.rstrip("%").strip()
+    s = s.replace(",", "").replace(" ", "")
+
+    if not s:
+        return None
+    try:
+        val = float(s)
+        return -val if neg else val
+    except (ValueError, TypeError):
+        return None
 
 
 def _extract_series(df: pd.DataFrame, field: str, period_cols: List[str]) -> List[Optional[float]]:
     """
     Scan DataFrame rows for the first row whose first-column label matches
-    the field's patterns, then return numeric values for each period column.
+    the field's patterns and contains at least one numeric value.
     """
     patterns = _ROW_PATTERNS.get(field, [])
     if not patterns:
@@ -166,17 +219,120 @@ def _extract_series(df: pd.DataFrame, field: str, period_cols: List[str]) -> Lis
     label_col = df.columns[0]
     for _, row in df.iterrows():
         label = str(row.get(label_col, ""))
-        if _match_row(label, patterns):
+        if _match_row(label, patterns, field=field):
             vals: List[Optional[float]] = []
             for col in period_cols:
                 raw = row.get(col)
-                try:
-                    vals.append(float(raw) if raw is not None and str(raw).strip() not in ("", "-", "nan") else None)
-                except (ValueError, TypeError):
-                    vals.append(None)
-            return vals
+                if isinstance(raw, pd.Series):
+                    raw = raw.iloc[0]
+                vals.append(_parse_financial_number(raw))
+            if any(v is not None for v in vals):
+                return vals
 
     return [None] * len(period_cols)
+
+
+def _maybe_pivot_trial_balance(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Detects Debit/Credit Trial Balance tables (e.g. Account Code, Account Name,
+    Account Type, Debit, Credit) and pivots them into a canonical
+    [Particulars, FY_Current] DataFrame compatible with _extract_series & CoAMappingAgent.
+    """
+    if df is None or df.empty or len(df.columns) < 3:
+        return df
+
+    cols_lower = {str(c).strip().lower(): c for c in df.columns}
+    debit_col = next((orig for low, orig in cols_lower.items() if "debit" in low or low == "dr"), None)
+    credit_col = next((orig for low, orig in cols_lower.items() if "credit" in low or low == "cr"), None)
+    if debit_col is None or credit_col is None:
+        return df
+
+    name_col = next(
+        (
+            orig
+            for low, orig in cols_lower.items()
+            if any(k in low for k in ("account name", "particular", "ledger", "description", "account"))
+            and "code" not in low
+            and "type" not in low
+        ),
+        df.columns[1] if len(df.columns) > 1 else df.columns[0],
+    )
+
+    rows = []
+    for _, row in df.iterrows():
+        label = str(row.get(name_col, "")).strip()
+        if not label or label.lower() in {"nan", "none"}:
+            continue
+        dr = _parse_financial_number(row.get(debit_col)) or 0.0
+        cr = _parse_financial_number(row.get(credit_col)) or 0.0
+        val = cr if abs(cr) > abs(dr) else dr
+        rows.append({"Particulars": label, "FY_Current": val})
+
+    if not rows:
+        return df
+    out = pd.DataFrame(rows)
+    out.attrs = dict(getattr(df, "attrs", {}))
+    out.attrs["_tb_pivoted"] = True
+    return out
+
+    label_col = df.columns[0]
+    for _, row in df.iterrows():
+        label = str(row.get(label_col, ""))
+        if _match_row(label, patterns, field=field):
+            vals: List[Optional[float]] = []
+            for col in period_cols:
+                raw = row.get(col)
+                if isinstance(raw, pd.Series):
+                    raw = raw.iloc[0]
+                vals.append(_parse_financial_number(raw))
+            if any(v is not None for v in vals):
+                return vals
+
+    return [None] * len(period_cols)
+
+
+def _maybe_pivot_trial_balance(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Detects Debit/Credit Trial Balance tables (e.g. Account Code, Account Name,
+    Account Type, Debit, Credit) and pivots them into a canonical
+    [Particulars, FY_Current] DataFrame compatible with _extract_series & CoAMappingAgent.
+    """
+    if df is None or df.empty or len(df.columns) < 3:
+        return df
+
+    cols_lower = {str(c).strip().lower(): c for c in df.columns}
+    debit_col = next((orig for low, orig in cols_lower.items() if "debit" in low or low == "dr"), None)
+    credit_col = next((orig for low, orig in cols_lower.items() if "credit" in low or low == "cr"), None)
+    if debit_col is None or credit_col is None:
+        return df
+
+    name_col = next(
+        (
+            orig
+            for low, orig in cols_lower.items()
+            if any(k in low for k in ("account name", "particular", "ledger", "description", "account"))
+            and "code" not in low
+            and "type" not in low
+        ),
+        df.columns[1] if len(df.columns) > 1 else df.columns[0],
+    )
+
+    rows = []
+    for _, row in df.iterrows():
+        label = str(row.get(name_col, "")).strip()
+        if not label or label.lower() in {"nan", "none"}:
+            continue
+        dr = _parse_financial_number(row.get(debit_col)) or 0.0
+        cr = _parse_financial_number(row.get(credit_col)) or 0.0
+        val = cr if abs(cr) > abs(dr) else dr
+        rows.append({"Particulars": label, "FY_Current": val})
+
+    if not rows:
+        return df
+    out = pd.DataFrame(rows)
+    out.attrs = dict(getattr(df, "attrs", {}))
+    out.attrs["_tb_pivoted"] = True
+    return out
 
 
 def _derive_lease_standard(standard: str) -> str:
@@ -231,6 +387,8 @@ class DataNormalizer:
         -------
         NormalizedFinancials
         """
+        raw_df = _maybe_pivot_trial_balance(raw_df)
+
         standard      = detection_result.get("standard", "IND_AS")
         currency      = detection_result.get("currency", "INR")
         unit          = detection_result.get("unit", "Crores")
@@ -239,7 +397,10 @@ class DataNormalizer:
         period_cols   = detection_result.get("columns", [])
         is_startup    = standard == "STARTUP_MIS"
 
-        if not period_cols:
+        # If Trial Balance was pivoted, override period_cols to the synthesized period
+        if raw_df.attrs.get("_tb_pivoted"):
+            period_cols = [str(c) for c in raw_df.columns[1:]]
+        elif not period_cols:
             # Fallback: treat all columns except the first as period columns
             period_cols = [str(c) for c in raw_df.columns[1:]]
 
@@ -270,6 +431,13 @@ class DataNormalizer:
         pbt           = get("pbt")
         tax           = get("tax")
         pat           = get("pat")
+
+        # Normalize negative expense sign conventions (e.g. "(600)" for COGS/D&A/Interest/Tax)
+        if any((r or 0) > 0 for r in revenue):
+            cogs = [abs(v) if v is not None else None for v in cogs]
+            depreciation = [abs(v) if v is not None else None for v in depreciation]
+            interest = [abs(v) if v is not None else None for v in interest]
+            tax = [abs(v) if v is not None else None for v in tax]
 
         # Derive gross_profit if missing
         if all(v is None for v in gross_profit):
