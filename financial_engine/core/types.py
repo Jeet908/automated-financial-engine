@@ -12,6 +12,20 @@ class Currency(str, Enum):
     USD = "USD"
     EUR = "EUR"
     GBP = "GBP"
+    CHF = "CHF"
+    JPY = "JPY"
+    CAD = "CAD"
+    AUD = "AUD"
+    SGD = "SGD"
+    HKD = "HKD"
+    CNY = "CNY"
+    TWD = "TWD"
+    KRW = "KRW"
+    DKK = "DKK"
+    SEK = "SEK"
+    SAR = "SAR"
+    AED = "AED"
+    BRL = "BRL"
 
 
 class ScenarioType(str, Enum):
