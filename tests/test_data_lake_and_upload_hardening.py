@@ -216,3 +216,59 @@ def test_big4_and_global_bank_full_valuation_pipeline(tmp_path: Path):
         assert Path(res["paths"]["pack_pdf"]).is_file()
         assert Path(res["paths"]["pack_pptx"]).is_file()
         assert Path(res["paths"]["pack_zip"]).is_file()
+
+
+def test_multitab_three_statement_merge_and_inspect_upload_and_bank_excess_return(tmp_path: Path):
+    # 1. Multi-tab Excel with Cover + separate Income Statement + Balance Sheet + Cash Flow tabs
+    xlsx_multi = tmp_path / "three_tab_model.xlsx"
+    with pd.ExcelWriter(xlsx_multi, engine="openpyxl") as writer:
+        pd.DataFrame({"Title": ["Confidential Model"]}).to_excel(writer, sheet_name="Cover", index=False)
+        pd.DataFrame(
+            {
+                "Particulars": ["Revenue from Operations", "Cost of Goods Sold", "EBITDA", "Depreciation", "Income Tax Expense", "Profit After Tax"],
+                "FY23": [1000, 580, 220, 40, 40, 120],
+                "FY24": [1150, 650, 260, 45, 48, 145],
+            }
+        ).to_excel(writer, sheet_name="Income_Statement", index=False)
+        pd.DataFrame(
+            {
+                "Particulars": ["Cash & Equivalents", "Trade Receivables", "Inventories", "Total Assets", "Total Debt", "Total Equity"],
+                "FY23": [150, 120, 90, 900, 180, 520],
+                "FY24": [190, 140, 100, 1050, 160, 645],
+            }
+        ).to_excel(writer, sheet_name="Balance_Sheet", index=False)
+        pd.DataFrame(
+            {
+                "Particulars": ["Net Cash from Operating Activities", "Capital Expenditure"],
+                "FY23": [160, 50],
+                "FY24": [195, 55],
+            }
+        ).to_excel(writer, sheet_name="Cash_Flow", index=False)
+
+    client = TestClient(app)
+    with open(xlsx_multi, "rb") as f:
+        r_insp = client.post(
+            "/api/v1/model/inspect-upload",
+            files={"file": (xlsx_multi.name, f, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+    assert r_insp.status_code == 200
+    body = r_insp.json()
+    assert body["summary"]["latest_revenue"] == 1150.0
+    assert body["summary"]["latest_total_assets"] == 1050.0
+
+    # 2. Native Bank Excess Return valuation
+    from financial_engine.valuation.bank_valuation import run_bank_excess_return_valuation
+
+    bank_res = run_bank_excess_return_valuation(
+        opening_equity=300.0,
+        proj_pat=[48.0, 52.0, 56.0, 60.0, 64.0],
+        proj_equity=[330.0, 362.0, 396.0, 432.0, 470.0],
+        cost_of_equity=0.105,
+        terminal_growth_rate=0.03,
+        shares_outstanding=3.0,
+    )
+    assert bank_res.implied_equity_value > 300.0
+    assert bank_res.implied_pb > 1.0
+    assert bank_res.roe_ke_spread_bps > 0
+    assert bank_res.value_per_share > 100.0
+    assert len(bank_res.cet1_constrained_fcfe) == 5

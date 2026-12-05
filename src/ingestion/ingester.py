@@ -93,94 +93,118 @@ class UniversalIngester:
         - Trailing footnote rows
         """
         import re
-        xl = pd.ExcelFile(path)
-        best_sheet = xl.sheet_names[0] if xl.sheet_names else 0
-        if len(xl.sheet_names) > 1:
+        with pd.ExcelFile(path) as xl:
             fin_keywords = ("revenue", "sales", "ebitda", "assets", "equity", "liability", "liabilities", "cash", "profit", "income", "balance", "trial")
-            best_sheet_score = -1
+            scored_sheets: list[tuple[int, Any]] = []
             for sname in xl.sheet_names:
                 try:
                     preview = pd.read_excel(xl, sheet_name=sname, header=None, nrows=40, dtype=str)
+                    if preview.empty:
+                        continue
                     blob = " ".join(str(v).lower() for v in preview.values.ravel() if pd.notna(v))
                     sc = sum(1 for kw in fin_keywords if kw in blob)
-                    if sc > best_sheet_score:
-                        best_sheet_score = sc
-                        best_sheet = sname
+                    scored_sheets.append((sc, sname))
                 except Exception:
                     continue
 
-        raw = pd.read_excel(xl, sheet_name=best_sheet, header=None, dtype=str)
-        if raw.empty:
-            return raw
+            if not scored_sheets:
+                return pd.read_excel(xl, sheet_name=0, header=None, dtype=str)
 
-        date_col_pattern = re.compile(
-            r"(fy\s*\d{2,4}|20\d{2}|19\d{2}|q[1-4]|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[-/\s]?\d{2,4}|\d{1,2}[-/](mar|dec|jun|sep|\d{1,2})[-/]\d{2,4})",
-            re.IGNORECASE
-        )
-        label_pattern = re.compile(
-            r"(particular|line item|description|account|ledger|metric|statement|item|parameter)",
-            re.IGNORECASE
-        )
+            scored_sheets.sort(key=lambda pair: -pair[0])
+            qualifying = [sname for sc, sname in scored_sheets if sc >= 2]
+            if not qualifying:
+                qualifying = [scored_sheets[0][1]]
 
-        header_row_idx = 0
-        best_score = -1
-        max_scan = min(25, len(raw))
+            date_col_pattern = re.compile(
+                r"(fy\s*\d{2,4}|20\d{2}|19\d{2}|q[1-4]|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[-/\s]?\d{2,4}|\d{1,2}[-/](mar|dec|jun|sep|\d{1,2})[-/]\d{2,4})",
+                re.IGNORECASE
+            )
+            label_pattern = re.compile(
+                r"(particular|line item|description|account|ledger|metric|statement|item|parameter)",
+                re.IGNORECASE
+            )
+            footnote_pattern = re.compile(
+                r"^(\*|note\s*\d*|source|generated|confidential|---|prepared by|tallyprime|zoho books)",
+                re.IGNORECASE
+            )
 
-        for r_idx in range(max_scan):
-            row_vals = [
-                str(x).strip() for x in raw.iloc[r_idx]
-                if pd.notna(x) and str(x).strip() not in ("", "nan", "None", "NaN")
-            ]
-            if len(row_vals) < 2:
-                continue
+            def _parse_sheet(sname: Any) -> tuple[pd.DataFrame, list[str]]:
+                raw_s = pd.read_excel(xl, sheet_name=sname, header=None, dtype=str)
+                if raw_s.empty:
+                    return raw_s, []
 
-            score = 0
-            for val in row_vals:
-                if date_col_pattern.search(val):
-                    score += 3
-                if label_pattern.search(val):
-                    score += 4
+                header_row_idx = 0
+                best_score = -1
+                max_scan = min(25, len(raw_s))
 
-            if score > best_score and score >= 3:
-                best_score = score
-                header_row_idx = r_idx
+                for r_idx in range(max_scan):
+                    row_vals = [
+                        str(x).strip() for x in raw_s.iloc[r_idx]
+                        if pd.notna(x) and str(x).strip() not in ("", "nan", "None", "NaN")
+                    ]
+                    if len(row_vals) < 2:
+                        continue
 
-        banner_parts = []
-        if best_score >= 3:
-            # Capture any title or ERP banner text that appeared before the header
-            for b_idx in range(header_row_idx):
-                for cell in raw.iloc[b_idx]:
-                    if pd.notna(cell) and str(cell).strip() not in ("", "nan", "None", "NaN"):
-                        banner_parts.append(str(cell).strip())
+                    score = 0
+                    for val in row_vals:
+                        if date_col_pattern.search(val):
+                            score += 3
+                        if label_pattern.search(val):
+                            score += 4
 
-            headers = [
-                str(h).strip() if pd.notna(h) and str(h).strip() not in ("", "nan", "None")
-                else f"col_{i}"
-                for i, h in enumerate(raw.iloc[header_row_idx])
-            ]
-            df = raw.iloc[header_row_idx + 1:].copy()
-            df.columns = headers
-        else:
-            df = pd.read_excel(path, sheet_name=0, header=0, dtype=str)
+                    if score > best_score and score >= 3:
+                        best_score = score
+                        header_row_idx = r_idx
 
-        # Attach banner text
-        if banner_parts:
-            df.attrs["banner_text"] = " ".join(banner_parts)
+                banners: list[str] = []
+                if best_score >= 3:
+                    for b_idx in range(header_row_idx):
+                        for cell in raw_s.iloc[b_idx]:
+                            if pd.notna(cell) and str(cell).strip() not in ("", "nan", "None", "NaN"):
+                                banners.append(str(cell).strip())
 
-        # Drop trailing footnote rows
-        footnote_pattern = re.compile(
-            r"^(\*|note\s*\d*|source|generated|confidential|---|prepared by|tallyprime|zoho books)",
-            re.IGNORECASE
-        )
-        valid_indices = []
-        for idx, row in df.iterrows():
-            first_val = str(row.iloc[0]).strip() if len(row) > 0 and pd.notna(row.iloc[0]) else ""
-            if footnote_pattern.search(first_val):
-                continue
-            valid_indices.append(idx)
+                    headers = [
+                        str(h).strip() if pd.notna(h) and str(h).strip() not in ("", "nan", "None")
+                        else f"col_{i}"
+                        for i, h in enumerate(raw_s.iloc[header_row_idx])
+                    ]
+                    sdf = raw_s.iloc[header_row_idx + 1:].copy()
+                    sdf.columns = headers
+                else:
+                    sdf = pd.read_excel(xl, sheet_name=sname, header=0, dtype=str)
 
-        df = df.loc[valid_indices].reset_index(drop=True)
-        return df
+                valid_indices = []
+                for idx, row in sdf.iterrows():
+                    first_val = str(row.iloc[0]).strip() if len(row) > 0 and pd.notna(row.iloc[0]) else ""
+                    if footnote_pattern.search(first_val):
+                        continue
+                    valid_indices.append(idx)
+                return sdf.loc[valid_indices].reset_index(drop=True), banners
+
+            parsed_frames: list[pd.DataFrame] = []
+            all_banners: list[str] = []
+            primary_df, primary_banners = _parse_sheet(qualifying[0])
+            if not primary_df.empty:
+                parsed_frames.append(primary_df)
+                all_banners.extend(primary_banners)
+
+            if len(qualifying) > 1 and not primary_df.empty:
+                primary_label_col = primary_df.columns[0]
+                primary_periods = {str(c).strip() for c in primary_df.columns[1:]}
+                for extra_sheet in qualifying[1:]:
+                    extra_df, extra_banners = _parse_sheet(extra_sheet)
+                    if extra_df.empty or len(extra_df.columns) < 2:
+                        continue
+                    extra_periods = {str(c).strip() for c in extra_df.columns[1:]}
+                    if primary_periods & extra_periods:
+                        extra_df = extra_df.rename(columns={extra_df.columns[0]: primary_label_col})
+                        parsed_frames.append(extra_df)
+                        all_banners.extend(extra_banners)
+
+            df = pd.concat(parsed_frames, ignore_index=True) if len(parsed_frames) > 1 else (parsed_frames[0] if parsed_frames else pd.DataFrame())
+            if all_banners:
+                df.attrs["banner_text"] = " ".join(all_banners)
+            return df
 
     @staticmethod
     def _read_csv(path: Path) -> pd.DataFrame:

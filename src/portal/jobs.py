@@ -239,6 +239,68 @@ def live_scrape(
         raise HTTPException(status_code=500, detail=f"Valuation pipeline initialization error: {exc}")
 
 
+@router.post("/model/inspect-upload")
+async def inspect_upload(
+    file: UploadFile = File(...),
+):
+    """
+    Zero-quota pre-flight upload inspector: detects accounting standard, currency,
+    periods, and CoA mapping report before running a full valuation job.
+    """
+    import tempfile
+
+    filename = Path(file.filename or "upload").name
+    extension = Path(filename).suffix.lower()
+    if extension not in SUPPORTED_EXTS:
+        raise HTTPException(status_code=415, detail="Upload an XLSX, XLS, CSV, JSON, or PDF financial file.")
+
+    content = await file.read()
+    await file.close()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File exceeds the 25 MB upload limit.")
+
+    with tempfile.NamedTemporaryFile(suffix=extension, delete=False) as tmp:
+        tmp.write(content)
+        tmp_path = Path(tmp.name)
+
+    try:
+        from src.ingestion.ingester import UniversalIngester
+
+        norm = UniversalIngester().ingest_file(str(tmp_path))
+        has_rev = any(v is not None for v in getattr(norm, "revenue", []))
+        has_assets = any(v is not None for v in getattr(norm, "total_assets", []))
+        if not has_rev and not has_assets:
+            raise HTTPException(
+                status_code=422,
+                detail="Could not detect Revenue or Total Assets in the uploaded file.",
+            )
+        return {
+            "status": "ok",
+            "filename": filename,
+            "standard": norm.standard,
+            "currency": norm.currency,
+            "unit": norm.unit,
+            "periods": norm.periods,
+            "coa_mapping_report": norm.coa_mapping_report,
+            "summary": {
+                "latest_revenue": next((v for v in reversed(norm.revenue) if v is not None), None),
+                "latest_total_assets": next((v for v in reversed(norm.total_assets) if v is not None), None),
+                "latest_pat": next((v for v in reversed(norm.pat) if v is not None), None),
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Pre-flight inspection failed: {exc}")
+    finally:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 @router.post("/model/generate-pack", status_code=202)
 async def generate_pack(
     request: Request,

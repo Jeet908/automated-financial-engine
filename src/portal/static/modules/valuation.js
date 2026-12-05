@@ -495,6 +495,20 @@ export function renderLiveDashboard(data) {
     setFileLink('hub-dl-pdf', files.pdf_tearsheet ? `${files.pdf_tearsheet}?inline=true` : null);
     setFileLink('hub-dl-pptx', files.pptx_pitchbook);
 
+    const previewMap = {
+        dashboard: Boolean(files.dashboard_html),
+        memo: Boolean(files.investment_memo_md),
+        audit: Boolean(files.audit_certificate_json),
+        valuation: Boolean(files.valuation_output_json),
+        pdf: Boolean(files.pdf_tearsheet),
+    };
+    document.querySelectorAll('[data-preview]').forEach(btn => {
+        const key = btn.getAttribute('data-preview');
+        if (key && key in previewMap) {
+            btn.hidden = !previewMap[key];
+        }
+    });
+
     appState.setState({ lastValuationResult: data });
     window._lastValuationResult = data;
 

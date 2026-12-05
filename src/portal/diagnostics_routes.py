@@ -46,11 +46,29 @@ class WhatIfRequest(BaseModel):
 def _resolve_base_config_for_job(job: Job) -> ModelConfiguration:
     """
     Constructs a deterministic ModelConfiguration for a given job.
-    Falls back gracefully to standard corporate baseline if custom input is absent.
+    Prioritizes the job's persisted workspace engine_config.json (for uploads)
+    or live-scraped inputs/*.json before falling back to template baseline.
     """
+    from pathlib import Path
+
+    if getattr(job, "workspace_path", None):
+        ws = Path(job.workspace_path)
+        upload_cfg = ws / "engine_config.json"
+        if upload_cfg.is_file():
+            try:
+                return ModelConfiguration.from_json_file(upload_cfg)
+            except Exception as exc:
+                logger.warning("Could not load persisted upload config %s: %s", upload_cfg, exc)
+        inputs_dir = ws / "inputs"
+        if inputs_dir.is_dir():
+            for cand in sorted(inputs_dir.glob("*_live_config.json")):
+                try:
+                    return ModelConfiguration.from_json_file(cand)
+                except Exception as exc:
+                    logger.warning("Could not load live config %s: %s", cand, exc)
+
     result = json.loads(job.result_json) if job.result_json else {}
     company = result.get("company", {})
-    currency = company.get("currency", "INR")
 
     engine = FinancialEngine.from_template("kaveri_foods")
     config = engine.config

@@ -271,10 +271,10 @@
     "beta": 0.399,
     "equity_risk_premium": 0.055,
     "pretax_cost_of_debt": 0.064,
-    "debt_weight": 0.21653671603832186,
+    "debt_weight": 0.21436120869014996,
     "terminal_growth_rate": 0.04,
     "shares_outstanding": 0.705784744,
     "exit_multiple_ev_ebitda": 25.0,
-    "current_market_price": 281.0
+    "current_market_price": 284.64
   }
 }
