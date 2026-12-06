@@ -311,7 +311,15 @@ class FinancialEngine:
         # 12. Run Comps Analysis
         target_ebitda_base = hist.revenue[-1] - hist.cogs[-1] - hist.employee_costs[-1] - hist.other_expenses[-1]
         target_pat_base = hist.revenue[-1] - hist.cogs[-1] - hist.employee_costs[-1] - hist.other_expenses[-1] - hist.depreciation[-1] - hist.interest[-1] - hist.tax[-1]
-        comps_region = "US" if str(cfg.metadata.currency.value).upper() == "USD" else "India"
+        curr_up = str(cfg.metadata.currency.value).upper()
+        if curr_up == "USD":
+            comps_region = "US"
+        elif curr_up == "INR":
+            comps_region = "India"
+        elif curr_up in {"GBP", "EUR", "CHF", "DKK", "SEK"}:
+            comps_region = "UK_EU"
+        else:
+            comps_region = "APAC"
         comps_res = run_comps_analysis(
             target_ebitda=target_ebitda_base,
             target_net_income=target_pat_base,

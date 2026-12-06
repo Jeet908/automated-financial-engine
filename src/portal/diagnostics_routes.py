@@ -102,7 +102,15 @@ def get_job_diagnostics(
 
     res = json.loads(job.result_json) if job.result_json else {}
     company = res.get("company", {})
-    region = "INDIA" if company.get("currency") == "INR" else "US"
+    curr_up = str(company.get("currency", "USD")).upper()
+    if curr_up == "INR":
+        region = "INDIA"
+    elif curr_up == "USD":
+        region = "US"
+    elif curr_up in {"GBP", "EUR", "CHF", "DKK", "SEK"}:
+        region = "UK_EU"
+    else:
+        region = "APAC"
     sector = company.get("industry", "Consumer & Food Processing")
 
     # Pull live morning sector benchmarks

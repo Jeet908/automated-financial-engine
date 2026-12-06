@@ -114,13 +114,27 @@ def run_comps_analysis(
     if not peers:
         sec_lower = str(sector or "").lower()
         reg_lower = str(region or "").lower()
-        if "semi" in sec_lower or "ai" in sec_lower or "hardware" in sec_lower or reg_lower == "us":
+        if "semi" in sec_lower or "ai" in sec_lower or "hardware" in sec_lower:
             peers = [
                 PeerCompany("Advanced Micro Devices", "AMD", market_cap=220000.0, enterprise_value=221500.0, revenue=25700.0, ebitda=6200.0, net_income=4100.0),
                 PeerCompany("Broadcom Inc", "AVGO", market_cap=750000.0, enterprise_value=785000.0, revenue=51000.0, ebitda=30000.0, net_income=14500.0),
                 PeerCompany("Qualcomm Inc", "QCOM", market_cap=180000.0, enterprise_value=185000.0, revenue=39000.0, ebitda=14000.0, net_income=10100.0),
                 PeerCompany("Intel Corporation", "INTC", market_cap=95000.0, enterprise_value=125000.0, revenue=54000.0, ebitda=11500.0, net_income=2000.0),
                 PeerCompany("Taiwan Semiconductor", "TSM", market_cap=890000.0, enterprise_value=870000.0, revenue=88000.0, ebitda=59000.0, net_income=38000.0),
+            ]
+        elif "advisory" in sec_lower or "consult" in sec_lower or "audit" in sec_lower or "professional" in sec_lower:
+            peers = [
+                PeerCompany("Accenture plc", "ACN", market_cap=215000.0, enterprise_value=212000.0, revenue=64900.0, ebitda=11800.0, net_income=7300.0),
+                PeerCompany("Cognizant Technology", "CTSH", market_cap=38000.0, enterprise_value=36500.0, revenue=19400.0, ebitda=3500.0, net_income=2200.0),
+                PeerCompany("Capgemini SE", "CAP.PA", market_cap=34000.0, enterprise_value=37000.0, revenue=22500.0, ebitda=3300.0, net_income=1700.0),
+                PeerCompany("EPAM Systems", "EPAM", market_cap=12500.0, enterprise_value=11000.0, revenue=4700.0, ebitda=780.0, net_income=450.0),
+            ]
+        elif "bank" in sec_lower or "financial" in sec_lower:
+            peers = [
+                PeerCompany("JPMorgan Chase", "JPM", market_cap=650000.0, enterprise_value=650000.0, revenue=177000.0, ebitda=75000.0, net_income=58000.0),
+                PeerCompany("Bank of America", "BAC", market_cap=340000.0, enterprise_value=340000.0, revenue=102000.0, ebitda=36000.0, net_income=27000.0),
+                PeerCompany("HSBC Holdings", "HSBA.L", market_cap=175000.0, enterprise_value=175000.0, revenue=66000.0, ebitda=31000.0, net_income=22000.0),
+                PeerCompany("BNP Paribas", "BNP.PA", market_cap=82000.0, enterprise_value=82000.0, revenue=48000.0, ebitda=16500.0, net_income=11500.0),
             ]
         elif "cloud" in sec_lower or "saas" in sec_lower or "software" in sec_lower:
             peers = [
@@ -136,13 +150,20 @@ def run_comps_analysis(
                 PeerCompany("Mazagon Dock Shipbuilders", "MAZDOCK.NS", market_cap=82000.0, enterprise_value=76000.0, revenue=10200.0, ebitda=2800.0, net_income=2200.0),
                 PeerCompany("Data Patterns India", "DATAPATTNS.NS", market_cap=14500.0, enterprise_value=14200.0, revenue=750.0, ebitda=310.0, net_income=220.0),
             ]
-        else:
+        elif reg_lower == "india":
             peers = [
                 PeerCompany("Britannia Industries", "BRITANNIA", market_cap=120000.0, enterprise_value=123000.0, revenue=16500.0, ebitda=3100.0, net_income=2100.0),
                 PeerCompany("Nestle India", "NESTLEIND", market_cap=230000.0, enterprise_value=231000.0, revenue=19000.0, ebitda=4500.0, net_income=3000.0),
                 PeerCompany("Tata Consumer Products", "TATACONSUM", market_cap=95000.0, enterprise_value=98000.0, revenue=15000.0, ebitda=2300.0, net_income=1400.0),
                 PeerCompany("Bikaji Foods", "BIKAJI", market_cap=18000.0, enterprise_value=18200.0, revenue=2200.0, ebitda=330.0, net_income=200.0),
                 PeerCompany("Prataap Snacks", "DIAMOND", market_cap=2400.0, enterprise_value=2450.0, revenue=1600.0, ebitda=120.0, net_income=50.0),
+            ]
+        else:
+            peers = [
+                PeerCompany("Microsoft Corp", "MSFT", market_cap=3100000.0, enterprise_value=3150000.0, revenue=245000.0, ebitda=125000.0, net_income=88000.0),
+                PeerCompany("Procter & Gamble", "PG", market_cap=395000.0, enterprise_value=420000.0, revenue=84000.0, ebitda=24000.0, net_income=15000.0),
+                PeerCompany("Johnson & Johnson", "JNJ", market_cap=380000.0, enterprise_value=405000.0, revenue=88000.0, ebitda=29000.0, net_income=16000.0),
+                PeerCompany("Siemens AG", "SIE.DE", market_cap=155000.0, enterprise_value=185000.0, revenue=76000.0, ebitda=13500.0, net_income=8500.0),
             ]
 
     ev_ebitda_stats = _calc_stats([p.ev_ebitda for p in peers if p.ev_ebitda > 0])

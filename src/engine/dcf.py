@@ -142,6 +142,7 @@ class DCFEngine:
             "price_per_share": price_per_share,
             "npv": npv,
             "irr": irr,
+            "ufcf": [round(float(x), 4) for x in ufcf],
             "pv_ufcfs": pv_ufcfs,
             "pv_tv": pv_tv,
             "discount_factors": discount_factors,

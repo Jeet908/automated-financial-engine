@@ -103,8 +103,8 @@ def build_exec_summary(wb, engine_output: dict, metadata: dict):
         ws.cell(r, 3).number_format = S.currency_format
         ws.cell(r, 4, dcf_s.get("price_per_share", ""))
         ws.cell(r, 4).number_format = S.currency_format
-        # Cross-sheet link formula
-        ws.cell(r, 5, f"='07_DCF_&_Sensitivity'!B{30 + i}").font = Font(color=S.GREEN)
+        # Cross-sheet link formula (F30:F32 hold Base/Bull/Bear EV on 07_DCF_&_Sensitivity)
+        ws.cell(r, 5, f"='07_DCF_&_Sensitivity'!F{30 + i}").font = Font(color=S.GREEN)
 
     # ── Column widths ────────────────────────────────────────────────────
     ws.column_dimensions["A"].width = 32

@@ -194,7 +194,11 @@ class ExecutivePackCompiler:
                     bs_balanced = False
                     break
 
-        audit_passed = no_formula_errors and bs_balanced
+        if "audit_passed" in meta:
+            audit_passed = no_formula_errors and bs_balanced and bool(meta["audit_passed"])
+        else:
+            audit_passed = no_formula_errors and bs_balanced
+        meta["audit_passed"] = audit_passed
         pp_data = kwargs.get("pain_points") or base_scenario.get("pain_points")
         if pp_data is None and normalized_financials is not None:
             try:
@@ -518,16 +522,26 @@ class ExecutivePackCompiler:
         story.append(header_tbl)
         story.append(Spacer(1, 4))
 
-        # ── Audit Verified Trust Badge Banner ───────────────────────────────
-        badge_text = (
-            "<div align='center'><b><font size='8.5' color='#FFFFFF'>"
-            "✔ AUDIT VERIFIED: Assets = Liabilities + Equity ($0.00 Variance) &nbsp;|&nbsp; "
-            "100% CoA Mapped &nbsp;|&nbsp; 0 Formula Errors"
-            "</font></b></div>"
-        )
+        # ── Audit Trust Badge Banner ────────────────────────────────────────
+        max_disc = float(metadata.get("max_discrepancy", 0.0) or 0.0)
+        if audit_passed:
+            badge_text = (
+                "<div align='center'><b><font size='8.5' color='#FFFFFF'>"
+                f"✔ AUDIT VERIFIED: Assets = Liabilities + Equity ({_xml_escape(currency)} {max_disc:,.2f} Variance) &nbsp;|&nbsp; "
+                "100% CoA Mapped &nbsp;|&nbsp; 0 Formula Errors"
+                "</font></b></div>"
+            )
+            badge_bg = RL_EMERALD
+        else:
+            badge_text = (
+                "<div align='center'><b><font size='8.5' color='#FFFFFF'>"
+                f"⚠ AUDIT WARNING: Reconciliation Variance ({_xml_escape(currency)} {max_disc:,.2f}) or Formula Exception Detected"
+                "</font></b></div>"
+            )
+            badge_bg = colors.HexColor("#DC2626")
         badge_tbl = Table([[Paragraph(badge_text, cell_bold)]], colWidths=[540])
         badge_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), RL_EMERALD),
+            ("BACKGROUND", (0, 0), (-1, -1), badge_bg),
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("TOPPADDING", (0, 0), (-1, -1), 4),
@@ -648,8 +662,8 @@ class ExecutivePackCompiler:
 
         # ── PAGE 2: Header ──────────────────────────────────────────────────
         p2_header = Paragraph(
-            f"<b><font size='12' color='#0F172A'>{company_name} — Valuation & Risk Sensitivity</font></b><br/>"
-            f"<font size='8' color='#64748B'>Comprehensive DCF Analysis, Scenario Dispersion & Efficiency Drivers</font>",
+            f"<b><font size='12' color='#0F172A'>{_xml_escape(str(company_name))} — Valuation &amp; Risk Sensitivity</font></b><br/>"
+            f"<font size='8' color='#64748B'>Comprehensive DCF Analysis, Scenario Dispersion &amp; Efficiency Drivers</font>",
             title_style,
         )
         story.append(p2_header)
@@ -802,7 +816,7 @@ class ExecutivePackCompiler:
         if not q_anomalies:
             story.append(
                 Paragraph(
-                    f"<font size='7.5' color='#047857'>✔ {q_rev.get('summary', 'All quantitative diagnostics within institutional guardrails.')}</font>",
+                    f"<font size='7.5' color='#047857'>✔ {_xml_escape(str(q_rev.get('summary', 'All quantitative diagnostics within institutional guardrails.')))}</font>",
                     cell_style,
                 )
             )
@@ -814,9 +828,9 @@ class ExecutivePackCompiler:
             ]]
             for item in q_anomalies[:3]:
                 qr_rows.append([
-                    Paragraph(f"<b>{item.get('severity', 'MEDIUM')}</b>", cell_bold),
-                    Paragraph(str(item.get("title", "")), cell_style),
-                    Paragraph(f"<b>{item.get('metric', '')}</b> — {item.get('recommendation', '')}", cell_style),
+                    Paragraph(f"<b>{_xml_escape(str(item.get('severity', 'MEDIUM')))}</b>", cell_bold),
+                    Paragraph(_xml_escape(str(item.get("title", ""))), cell_style),
+                    Paragraph(f"<b>{_xml_escape(str(item.get('metric', '')))}</b> — {_xml_escape(str(item.get('recommendation', '')))}", cell_style),
                 ])
             qr_tbl = Table(qr_rows, colWidths=[65, 145, 330])
             qr_tbl.setStyle(TableStyle([
@@ -836,10 +850,15 @@ class ExecutivePackCompiler:
         job_id = metadata.get("job_id", "JOB-LIVE-VERIFIED")
         merkle_root = metadata.get("merkle_root_sha256") or hashlib.sha256(f"{company_name}_verified".encode("utf-8")).hexdigest()
 
+        inv_status_str = (
+            f"Verified (Max Err: {max_disc:.2e})"
+            if audit_passed
+            else f"Audit Warning (Max Err: {max_disc:.2e})"
+        )
         footer_p = Paragraph(
             f"<font size='6.5' color='#64748B'><b>Cryptographic Audit Root SHA-256:</b> {merkle_root[:24]}... &nbsp;|&nbsp; "
-            f"<b>Invariants:</b> 6/6 Passed (Max Err: 0.000000e+00) &nbsp;|&nbsp; "
-            f"<b>Verify:</b> /api/v1/audit/verify/{job_id}</font>",
+            f"<b>Invariants:</b> {inv_status_str} &nbsp;|&nbsp; "
+            f"<b>Verify:</b> /api/v1/audit/verify/{_xml_escape(str(job_id))}</font>",
             subtitle_style,
         )
         story.append(footer_p)
@@ -848,7 +867,7 @@ class ExecutivePackCompiler:
             canvas.saveState()
             canvas.setFont("Helvetica-Bold", 6.5)
             canvas.setFillColor(RL_GRAY_TEXT)
-            canvas.drawString(36, 12, f"Cryptographic Audit Root SHA-256: {merkle_root[:24]}... | 6/6 Invariants Passed | Verify: /api/v1/audit/verify/{job_id}")
+            canvas.drawString(36, 12, f"Cryptographic Audit Root SHA-256: {merkle_root[:24]}... | {inv_status_str} | Verify: /api/v1/audit/verify/{job_id}")
             canvas.drawRightString(612 - 36, 12, f"Page {doc_obj.page}")
             canvas.restoreState()
 
@@ -1077,7 +1096,7 @@ class ExecutivePackCompiler:
         bg.line.fill.background()
         return slide
 
-    def _add_slide_header(self, slide, title: str, category: str = "MARKETLENS VALUATION PLATFORM", subtitle: Optional[str] = None):
+    def _add_slide_header(self, slide, title: str, category: str = "VALUCORE VALUATION PLATFORM", subtitle: Optional[str] = None):
         # Category pill text
         cat_box = slide.shapes.add_textbox(Inches(0.8), Inches(0.4), Inches(11.7), Inches(0.3))
         tf_cat = cat_box.text_frame
@@ -1188,7 +1207,7 @@ class ExecutivePackCompiler:
         # Top Badge
         badge = slide.shapes.add_textbox(Inches(1.0), Inches(1.0), Inches(11.3), Inches(0.4))
         p_b = badge.text_frame.paragraphs[0]
-        p_b.text = "MARKETLENS ANALYTICS  |  INSTITUTIONAL VALUATION PLATFORM"
+        p_b.text = "VALUCORE ANALYTICS  |  INSTITUTIONAL VALUATION PLATFORM"
         p_b.font.size = Pt(9.5)
         p_b.font.bold = True
         p_b.font.color.rgb = PPTX_BLUE
@@ -1212,15 +1231,16 @@ class ExecutivePackCompiler:
         self._add_card(slide, 1.0, 3.2, 11.3, 0.7, bg_color=PPTX_BG_CARD, border_color=PPTX_BORDER_CARD)
         meta_box = slide.shapes.add_textbox(Inches(1.2), Inches(3.3), Inches(10.9), Inches(0.5))
         p_m = meta_box.text_frame.paragraphs[0]
+        is_verified = bool(meta.get("audit_passed", True))
         p_m.text = (
             f"Valuation Date: {meta.get('valuation_date')}   |   "
             f"Accounting Standard: {meta.get('display_standard')}   |   "
             f"Reporting Currency: {meta.get('currency')} ({meta.get('unit')})   |   "
-            f"Model Status: 100% Audit Verified"
+            f"Model Status: {'Audit Verified' if is_verified else 'Audit Warning — Review Required'}"
         )
         p_m.font.size = Pt(9.5)
         p_m.font.bold = True
-        p_m.font.color.rgb = PPTX_EMERALD
+        p_m.font.color.rgb = PPTX_EMERALD if is_verified else PPTX_ROSE
 
         # 3 Valuation Range Cards
         curr = meta.get("currency", "INR")
@@ -1815,15 +1835,21 @@ class ExecutivePackCompiler:
         )
 
         # Large Certificate Container
-        self._add_card(slide, 1.5, 1.7, 10.3, 5.0, bg_color=PPTX_BG_CARD, border_color=PPTX_EMERALD)
+        cert_accent = PPTX_EMERALD if audit_passed else PPTX_ROSE
+        curr_lbl = str(meta.get("currency", "USD"))
+        max_disc_val = float(meta.get("max_discrepancy", 0.0) or 0.0)
+        self._add_card(slide, 1.5, 1.7, 10.3, 5.0, bg_color=PPTX_BG_CARD, border_color=cert_accent)
 
-        # Emerald Badge
+        # Certificate Badge
         badge = slide.shapes.add_textbox(Inches(2.0), Inches(1.9), Inches(9.3), Inches(0.4))
         pb = badge.text_frame.paragraphs[0]
-        pb.text = "OFFICIAL AUDIT VERIFIED CERTIFICATION — $0.00 RECONCILIATION VARIANCE"
+        if audit_passed:
+            pb.text = f"OFFICIAL AUDIT VERIFIED CERTIFICATION — {curr_lbl} {max_disc_val:,.2f} RECONCILIATION VARIANCE"
+        else:
+            pb.text = f"AUDIT REVIEW REQUIRED — {curr_lbl} {max_disc_val:,.2f} VARIANCE / FORMULA EXCEPTION"
         pb.font.size = Pt(11)
         pb.font.bold = True
-        pb.font.color.rgb = PPTX_EMERALD
+        pb.font.color.rgb = cert_accent
 
         # Certificate Body
         cb = slide.shapes.add_textbox(Inches(2.0), Inches(2.4), Inches(9.3), Inches(3.2))
@@ -1837,10 +1863,10 @@ class ExecutivePackCompiler:
         p0.font.color.rgb = PPTX_TEXT_LIGHT
 
         pillars = [
-            ("Balance Sheet Equilibrium", "Total Assets = Total Liabilities + Equity across 100% of historical and projected periods ($0.00 variance)."),
-            ("Cash Flow Reconciliation", "Closing cash on Cash Flow Statement reconciles exactly to Balance Sheet cash across all periods ($0.00 discrepancy)."),
-            ("Formula Integrity Verification", "100% of generated workbook cells scanned with zero #REF!, #DIV/0!, #VALUE!, or #N/A syntax errors."),
-            ("Cryptographic Audit Ledger", "100% of output metrics mathematically verified via deterministic SHA-256 Merkle Provenance Chain."),
+            ("Balance Sheet Equilibrium", f"Assets = Liabilities + Equity check across historical and projected periods (max variance: {curr_lbl} {max_disc_val:,.2f})."),
+            ("Cash Flow Reconciliation", "Closing cash on Cash Flow Statement checked against Balance Sheet cash across all periods."),
+            ("Formula Integrity Verification", "Workbook cells scanned via FormulaChecker for formula syntax and evaluation errors."),
+            ("Cryptographic Audit Ledger", "Output metrics anchored via deterministic SHA-256 Merkle Provenance Chain."),
             ("Cross-Deliverable Synchronization", "Dynamic Excel Model, 2-Page PDF Tear-Sheet, and 8-Slide Pitchbook synchronized from identical model state."),
         ]
 
@@ -1860,7 +1886,7 @@ class ExecutivePackCompiler:
         tfs.word_wrap = True
 
         ps1 = tfs.paragraphs[0]
-        ps1.text = "Verified by: MarketLens Automated Financial Modeling Engine v2.0"
+        ps1.text = "Verified by: ValuCore Automated Financial Modeling Engine v2.0"
         ps1.font.size = Pt(9)
         ps1.font.bold = True
         ps1.font.color.rgb = PPTX_BLUE

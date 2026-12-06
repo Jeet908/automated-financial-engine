@@ -38,7 +38,7 @@ from .database import (
 )
 from .dependencies import AuthContext, get_verified_user, optional_audit_auth, require_model_write, require_scope
 from .plans import account_summary, require_plan_feature, reserve_job
-from .security import check_csrf
+from .security import _secure_cookies, check_csrf
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["valuation"])
@@ -74,17 +74,25 @@ def purge_expired_job_workspaces(retention_hours: int | None = None) -> dict[str
     if hours <= 0:
         return {"purged_workspaces": 0, "purged_bytes": 0}
 
+    import tempfile
+
+    candidate_dirs: list[Path] = []
     accounts_root = DATA_DIR / "accounts"
-    if not accounts_root.exists():
+    if accounts_root.exists():
+        candidate_dirs.extend(p for p in accounts_root.glob("*/jobs/*") if p.is_dir())
+    tmp_root = Path(tempfile.gettempdir())
+    if tmp_root.exists():
+        candidate_dirs.extend(p for p in tmp_root.glob("ml_job_*") if p.is_dir())
+        candidate_dirs.extend(p for p in tmp_root.glob("ml_upload_*") if p.is_dir())
+
+    if not candidate_dirs:
         return {"purged_workspaces": 0, "purged_bytes": 0}
 
     cutoff = time.time() - (hours * 3600)
     purged_workspaces = 0
     purged_bytes = 0
 
-    for job_dir in accounts_root.glob("*/jobs/*"):
-        if not job_dir.is_dir():
-            continue
+    for job_dir in candidate_dirs:
         try:
             latest_mtime = job_dir.stat().st_mtime
             total_size = 0
@@ -179,8 +187,14 @@ def live_scrape(
                 request.session["guest_run_used"] = True
             except Exception:
                 pass
-            response.set_cookie("marketlens_guest_run", "1", max_age=30 * 86400, httponly=True, samesite="lax")
-            response.set_cookie("marketlens_guest_id", user.id, max_age=30 * 86400, httponly=True, samesite="lax")
+            response.set_cookie(
+                "marketlens_guest_run",
+                "1",
+                max_age=30 * 86400,
+                httponly=True,
+                secure=_secure_cookies(),
+                samesite="lax",
+            )
         try:
             workspace.mkdir(parents=True, exist_ok=True)
         except OSError:
@@ -236,7 +250,14 @@ def live_scrape(
             db.rollback()
         except Exception:
             pass
-        raise HTTPException(status_code=500, detail=f"Valuation pipeline initialization error: {exc}")
+        _is_prod = (
+            os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
+            or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Valuation pipeline initialization error." if _is_prod else f"Valuation pipeline initialization error: {exc}",
+        )
 
 
 @router.post("/model/inspect-upload")
@@ -254,16 +275,21 @@ async def inspect_upload(
     if extension not in SUPPORTED_EXTS:
         raise HTTPException(status_code=415, detail="Upload an XLSX, XLS, CSV, JSON, or PDF financial file.")
 
-    content = await file.read()
-    await file.close()
-    if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File exceeds the 25 MB upload limit.")
-
     with tempfile.NamedTemporaryFile(suffix=extension, delete=False) as tmp:
-        tmp.write(content)
+        total_bytes = 0
+        try:
+            while chunk := await file.read(1024 * 1024):
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="File exceeds the 25 MB upload limit.")
+                tmp.write(chunk)
+        finally:
+            await file.close()
         tmp_path = Path(tmp.name)
+
+    if total_bytes == 0:
+        tmp_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
 
     try:
         from src.ingestion.ingester import UniversalIngester
@@ -293,7 +319,14 @@ async def inspect_upload(
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=422, detail=f"Pre-flight inspection failed: {exc}")
+        _is_prod = (
+            os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
+            or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+        )
+        raise HTTPException(
+            status_code=422,
+            detail="Pre-flight inspection failed. Verify the file format and statement structure." if _is_prod else f"Pre-flight inspection failed: {exc}",
+        )
     finally:
         try:
             tmp_path.unlink(missing_ok=True)
@@ -328,8 +361,14 @@ async def generate_pack(
                 request.session["guest_run_used"] = True
             except Exception:
                 pass
-            response.set_cookie("marketlens_guest_run", "1", max_age=30 * 86400, httponly=True, samesite="lax")
-            response.set_cookie("marketlens_guest_id", user.id, max_age=30 * 86400, httponly=True, samesite="lax")
+            response.set_cookie(
+                "marketlens_guest_run",
+                "1",
+                max_age=30 * 86400,
+                httponly=True,
+                secure=_secure_cookies(),
+                samesite="lax",
+            )
         try:
             workspace.mkdir(parents=True, exist_ok=True)
         except OSError:
@@ -514,7 +553,7 @@ def download_job_file(
 ):
     user = auth.user
     tenant_id = auth.tenant_id
-    if file_key == "zip_pack" and auth.auth_type != "guest":
+    if file_key == "zip_pack":
         require_plan_feature("zip_packs", db, user)
     if request.query_params.get("white_label") == "true":
         require_plan_feature("white_label_export", db, user)

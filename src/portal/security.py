@@ -65,13 +65,11 @@ def new_one_time_token() -> tuple[str, str]:
 
 
 def check_csrf(request: Request) -> None:
-    # Scoped API key requests and guest frictionless runs do not require browser CSRF tokens
-    auth_header = request.headers.get("authorization", "")
-    if request.headers.get("x-api-key") or auth_header.startswith("Bearer ml_live_"):
+    # Scoped API key requests (validated by auth dependency) and guest runs do not require browser CSRF tokens
+    auth_ctx = getattr(request.state, "auth_context", None)
+    if auth_ctx is not None and getattr(auth_ctx, "auth_type", None) == "api_key":
         return
     if getattr(request.state, "is_guest", False) or request.session.get("is_guest"):
-        return
-    if request.headers.get("x-guest-run") == "1" and not request.session.get("user_id"):
         return
     session_token = request.session.get("csrf_token")
     cookie_token = request.cookies.get(CSRF_COOKIE)
@@ -108,7 +106,10 @@ def clear_session(request: Request, response: Response) -> None:
 
 
 def _secure_cookies() -> bool:
-    return os.environ.get("APP_ENV") == "production" or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+    return (
+        os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
+        or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+    )
 
 
 def email_token_hash(token: str) -> str:

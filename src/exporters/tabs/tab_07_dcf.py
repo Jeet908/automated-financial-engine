@@ -207,8 +207,8 @@ def build_dcf(wb, engine_output: dict):
         r = 48 + r_idx
         ws.cell(r, 1, f"WACC {w_step:+.1%}").font = Font(bold=True)
         for c_idx, t_step in enumerate(tgr_steps, 2):
-            # Sensitivity formula: adjust WACC and TGR from base
-            formula = (f"=(B38+(B35*(1+(B29+{t_step})))/((B13+{w_step})-(B29+{t_step}))/"
+            # Sensitivity formula: adjust WACC and TGR from base (B30 = Last Year UFCF)
+            formula = (f"=(B38+(B30*(1+(B29+{t_step})))/((B13+{w_step})-(B29+{t_step}))/"
                        f"(1+(B13+{w_step}))^{n_proj})-B41")
             ws.cell(r, c_idx, formula).font = Font(color=S.BLACK)
             ws.cell(r, c_idx).number_format = S.currency_format

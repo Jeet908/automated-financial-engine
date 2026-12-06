@@ -31,30 +31,35 @@ def build_audit_ledger(wb: openpyxl.Workbook, engine_output: dict, normalized_fi
         or dcf_data.get("value_per_share")
         or 0.0
     )
-    model_data = {
-        "revenue": getattr(mo, "is_revenue", [1000.0])[-1] if mo and hasattr(mo, "is_revenue") and mo.is_revenue else 1000.0,
-        "ebitda": getattr(mo, "is_ebitda", [250.0])[-1] if mo and hasattr(mo, "is_ebitda") and mo.is_ebitda else 250.0,
-        "bs_total_assets": getattr(mo, "bs_total_assets", [1500.0]) if mo and hasattr(mo, "bs_total_assets") else [1500.0],
-        "enterprise_value": float(dcf_data.get("enterprise_value", 5000.0)),
-        "equity_value": float(dcf_data.get("equity_value", 4500.0)),
-        "value_per_share": val_per_share,
-    }
+    provenance = meta.get("provenance_ledger")
+    if provenance is None:
+        model_data = {
+            "revenue": getattr(mo, "is_revenue", [0.0])[-1] if mo and hasattr(mo, "is_revenue") and mo.is_revenue else 0.0,
+            "ebitda": getattr(mo, "is_ebitda", [0.0])[-1] if mo and hasattr(mo, "is_ebitda") and mo.is_ebitda else 0.0,
+            "bs_total_assets": getattr(mo, "bs_total_assets", [0.0]) if mo and hasattr(mo, "bs_total_assets") else [0.0],
+            "cf_operating": getattr(mo, "cf_operating", [0.0])[-1] if mo and hasattr(mo, "cf_operating") and mo.cf_operating else 0.0,
+            "enterprise_value": float(dcf_data.get("enterprise_value", 0.0)),
+            "equity_value": float(dcf_data.get("equity_value", 0.0)),
+            "value_per_share": val_per_share,
+        }
 
-    coa_map = {
-        "revenue": "us-gaap:Revenues" if meta.get("standard") == "US_GAAP" else "IND_AS_REVENUE_4010",
-        "cogs": "us-gaap:CostOfGoodsAndServicesSold" if meta.get("standard") == "US_GAAP" else "IND_AS_COGS_5010",
-        "assets": "us-gaap:Assets" if meta.get("standard") == "US_GAAP" else "IND_AS_TOTAL_ASSETS_1000",
-        "equity": "us-gaap:StockholdersEquity" if meta.get("standard") == "US_GAAP" else "IND_AS_EQUITY_3000",
-    }
+        coa_map = {
+            "revenue": "us-gaap:Revenues" if meta.get("standard") == "US_GAAP" else "IND_AS_REVENUE_4010",
+            "cogs": "us-gaap:CostOfGoodsAndServicesSold" if meta.get("standard") == "US_GAAP" else "IND_AS_COGS_5010",
+            "assets": "us-gaap:Assets" if meta.get("standard") == "US_GAAP" else "IND_AS_TOTAL_ASSETS_1000",
+            "equity": "us-gaap:StockholdersEquity" if meta.get("standard") == "US_GAAP" else "IND_AS_EQUITY_3000",
+        }
 
-    provenance = build_provenance_ledger(
-        job_id=meta.get("job_id", "JOB-LIVE-VERIFIED"),
-        raw_input=f"{company_name}_{meta.get('standard', 'GAAP')}",
-        coa_mapping=coa_map,
-        model_data=model_data,
-    )
+        provenance = build_provenance_ledger(
+            job_id=meta.get("job_id", "JOB-LIVE-VERIFIED"),
+            raw_input=f"{company_name}_{meta.get('standard', 'GAAP')}",
+            coa_mapping=coa_map,
+            model_data=model_data,
+        )
 
     merkle_root = provenance.stage_4_merkle_root_sha256
+    audit_passed = bool(meta.get("audit_passed", True))
+    max_disc = float(meta.get("max_discrepancy", 0.0) or 0.0)
 
     ws = wb.create_sheet("09_Audit_&_Lineage_Ledger")
     ws.views.sheetView[0].showGridLines = True
@@ -84,12 +89,17 @@ def build_audit_ledger(wb: openpyxl.Workbook, engine_output: dict, normalized_fi
     ws["A4"] = "4-STAGE TAMPER-EVIDENT PROVENANCE CHAIN"
     ws["A4"].font = font_sec
 
+    inv_label = (
+        f"PASSED (Max Discrepancy: {max_disc:.6e})"
+        if audit_passed
+        else f"DISCREPANCY_DETECTED (Max Discrepancy: {max_disc:.6e})"
+    )
     provenance_rows = [
         ("Merkle Root SHA-256 (Stage 4)", provenance.stage_4_merkle_root_sha256, font_mono_bold),
         ("Stage 1: Raw Ingestion Input SHA-256", provenance.stage_1_raw_input_sha256, font_mono),
         ("Stage 2: Chart-of-Accounts Mapping SHA-256", provenance.stage_2_coa_mapping_sha256, font_mono),
         ("Stage 3: Solved 3-Statement & DCF Output SHA-256", provenance.stage_3_model_solve_sha256, font_mono),
-        ("Accounting Invariant Verification (6/6 Gates)", "PASSED (Max Discrepancy: 0.000000e+00)", font_mono_bold),
+        ("Accounting Invariant Verification", inv_label, font_mono_bold),
     ]
 
     for idx, (label, val, f_val) in enumerate(provenance_rows, start=5):

@@ -132,16 +132,86 @@ def run_discovery_pipeline(
     if job_id:
         emit_job_progress(job_id, "compilation", 96, "Compiling unified .xlsx, .pdf, .pptx deliverables...", round(time.time() - t0, 2))
 
+    curr_code = str(company_data.get("currency", "INR")).upper()
+    default_std = "US_GAAP" if curr_code == "USD" else ("IND_AS" if curr_code == "INR" else "IFRS")
+    std_code = company_data.get("standard", default_std)
+    max_disc_val = max((float(c.max_discrepancy) for c in model.audit_certificate.checks), default=0.0)
+    audit_passed_val = bool(model.audit_certificate.is_valid)
+
+    from financial_engine.audit.provenance import build_provenance_ledger
+
+    if std_code == "US_GAAP":
+        coa_map = {
+            "revenue": "us-gaap:Revenues",
+            "cogs": "us-gaap:CostOfGoodsAndServicesSold",
+            "assets": "us-gaap:Assets",
+            "liabilities": "us-gaap:Liabilities",
+            "equity": "us-gaap:StockholdersEquity",
+        }
+    elif std_code == "IFRS":
+        coa_map = {
+            "revenue": "ifrs-full:Revenue",
+            "cogs": "ifrs-full:CostOfSales",
+            "assets": "ifrs-full:Assets",
+            "liabilities": "ifrs-full:Liabilities",
+            "equity": "ifrs-full:Equity",
+        }
+    else:
+        coa_map = {
+            "revenue": "IND_AS_REVENUE",
+            "cogs": "IND_AS_COGS",
+            "assets": "IND_AS_ASSETS",
+            "liabilities": "IND_AS_LIABILITIES",
+            "equity": "IND_AS_EQUITY",
+        }
+
+    inv_dict = {
+        "all_passed": audit_passed_val,
+        "overall_status": model.audit_certificate.overall_status,
+        "max_discrepancy": max_disc_val,
+        "checks": [
+            {"name": c.name, "passed": c.passed, "max_discrepancy": c.max_discrepancy}
+            for c in model.audit_certificate.checks
+        ],
+    }
+    rev_arr = getattr(model.income_statement, "revenue", None) or [0.0]
+    ebitda_arr = getattr(model.income_statement, "ebitda", None) or [0.0]
+    ta_arr = getattr(model.balance_sheet, "total_assets", None) or [0.0]
+    cfo_arr = getattr(model.cash_flow, "operating_cash_flow", None) or [0.0]
+    model_metrics = {
+        "revenue": float(rev_arr[-1]),
+        "ebitda": float(ebitda_arr[-1]),
+        "bs_total_assets": float(ta_arr[-1]),
+        "cf_operating": float(cfo_arr[-1]),
+        "enterprise_value": float(model.enterprise_value),
+        "equity_value": float(model.equity_value),
+        "value_per_share": float(model.value_per_share),
+        "wacc": float(model.wacc),
+    }
+    provenance = build_provenance_ledger(
+        job_id=job_id or f"JOB-{ticker_slug.upper()}-UNIFIED",
+        raw_input=company_data,
+        coa_mapping=coa_map,
+        model_data=model_metrics,
+        invariant_status=inv_dict,
+    )
+
     comp_meta = {
         "name": company_data.get("name", comp_name),
         "ticker": ticker,
-        "standard": "US_GAAP" if company_data.get("currency") == "USD" else "IND_AS",
-        "currency": company_data.get("currency", "INR"),
-        "unit": company_data.get("currency_unit", "billion" if company_data.get("currency") == "USD" else "Crores"),
-        "shares_unit": company_data.get("shares_unit", "billion" if company_data.get("currency") == "USD" else "crore"),
-        "fy_end_month": 12 if company_data.get("currency") == "USD" else 3,
+        "standard": std_code,
+        "currency": curr_code,
+        "unit": company_data.get("currency_unit", "billion" if curr_code != "INR" else "Crores"),
+        "shares_unit": company_data.get("shares_unit", "billion" if curr_code != "INR" else "crore"),
+        "fy_end_month": int(company_data.get("fy_end_month", 3 if curr_code == "INR" else 12)),
         "shares_outstanding": float(model.dcf_result.shares_outstanding),
         "job_id": job_id or f"JOB-{ticker_slug.upper()}-UNIFIED",
+        "merkle_root_sha256": provenance.stage_4_merkle_root_sha256,
+        "provenance_ledger": provenance,
+        "audit_passed": audit_passed_val,
+        "max_discrepancy": max_disc_val,
+        "data_tier": company_data.get("data_tier", ""),
+        "model_archetype": company_data.get("model_archetype", "corporate"),
     }
 
     from src.exporters.adapter import financial_model_to_engine_output
@@ -179,6 +249,7 @@ def run_discovery_pipeline(
         "ticker_slug": ticker_slug,
         "engine_a_model": model,
         "engine_b_pack": pack_res,
+        "provenance_ledger": provenance,
         "paths": {
             "scraped_xlsx": str(xlsx_inbox_path),
             "config_json": str(json_config_path),

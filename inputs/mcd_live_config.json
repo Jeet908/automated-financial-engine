@@ -19,7 +19,7 @@
       "FY29E",
       "FY30E"
     ],
-    "description": "Live Yahoo Finance annual statements and quote for McDonald's Corporation (NYQ); other assets and liabilities are aggregated to fit the engine's simplified schema."
+    "description": "Yahoo Finance annual statements and current quote for McDonald's Corporation (NYQ); other assets and liabilities are aggregated to fit the engine's simplified schema."
   },
   "historicals": {
     "revenue": [

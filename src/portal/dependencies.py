@@ -23,6 +23,33 @@ _REDIS_RL_CLIENT = None
 _REDIS_RL_INIT_ATTEMPTED = False
 
 
+def _allow_guest_ip(client_ip: str, limit: int = 5, window_sec: int = 3600) -> bool:
+    """Sliding-window rate limit for unauthenticated guest valuation runs by IP."""
+    key = f"guest_ip:{client_ip or 'unknown'}"
+    now = time.time()
+    r = _get_redis_rate_limiter()
+    if r is not None:
+        try:
+            rkey = f"ml:ratelimit:{key}"
+            pipe = r.pipeline()
+            pipe.zremrangebyscore(rkey, 0, now - window_sec)
+            pipe.zadd(rkey, {f"{now}:{secrets.token_hex(4)}": now})
+            pipe.zcard(rkey)
+            pipe.expire(rkey, window_sec + 5)
+            _, _, count, _ = pipe.execute()
+            return int(count) <= limit
+        except Exception:
+            pass
+    with _RATE_LIMIT_LOCK:
+        hits = [ts for ts in _RATE_LIMIT_WINDOWS.get(key, []) if now - ts < window_sec]
+        if len(hits) >= limit:
+            _RATE_LIMIT_WINDOWS[key] = hits
+            return False
+        hits.append(now)
+        _RATE_LIMIT_WINDOWS[key] = hits
+        return True
+
+
 def _get_redis_rate_limiter():
     """Lazily initialize a Redis client for distributed API rate limiting when REDIS_URL is set."""
     global _REDIS_RL_CLIENT, _REDIS_RL_INIT_ATTEMPTED
@@ -223,16 +250,43 @@ def authenticate_request(
                 status_code=401,
                 detail="Guest valuation limit reached (1 run). Sign up for a 14-day free trial or sign in to continue.",
             )
+        if required_scope == "model:write" and (
+            os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
+            or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+        ):
+            client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+                         or (request.client.host if request.client else "unknown"))
+            if not _allow_guest_ip(client_ip):
+                raise HTTPException(
+                    status_code=429,
+                    detail="Guest valuation rate limit reached for this network. Sign up for a free trial to continue.",
+                )
 
         # Synthesize persistent guest user for trial run (never trust unsigned client guest_id cookies)
-        guest_user = None
-        if not guest_user:
-            guest_id = f"guest_{secrets.token_hex(10)}"
-            guest_email = f"{guest_id}@guest.marketlens.local"
+        guest_id = f"guest_{secrets.token_hex(10)}"
+        guest_email = f"{guest_id}@guest.valucore.local"
+        guest_user = User(
+            id=guest_id,
+            email=guest_email,
+            org_id=guest_id,
+            email_verified=True,
+            terms_accepted_at=utc_now(),
+            session_version=1,
+        )
+        try:
+            db.add(guest_user)
+            db.commit()
+            db.refresh(guest_user)
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            alt_id = f"guest_{secrets.token_hex(12)}"
             guest_user = User(
-                id=guest_id,
-                email=guest_email,
-                org_id=guest_id,
+                id=alt_id,
+                email=f"{alt_id}@guest.valucore.local",
+                org_id=alt_id,
                 email_verified=True,
                 terms_accepted_at=utc_now(),
                 session_version=1,
@@ -241,31 +295,13 @@ def authenticate_request(
                 db.add(guest_user)
                 db.commit()
                 db.refresh(guest_user)
-            except Exception as exc:
+                guest_id = alt_id
+            except Exception as db_exc:
                 try:
                     db.rollback()
                 except Exception:
                     pass
-                # If unique collision on id/email, retry with fresh random token
-                alt_id = f"guest_{secrets.token_hex(12)}"
-                guest_user = User(
-                    id=alt_id,
-                    email=f"{alt_id}@guest.marketlens.local",
-                    org_id=alt_id,
-                    email_verified=True,
-                    terms_accepted_at=utc_now(),
-                    session_version=1,
-                )
-                try:
-                    db.add(guest_user)
-                    db.commit()
-                    db.refresh(guest_user)
-                    guest_id = alt_id
-                except Exception:
-                    try:
-                        db.rollback()
-                    except Exception:
-                        pass
+                raise HTTPException(status_code=503, detail="Guest session unavailable. Please sign in or try again.") from db_exc
 
         guest_user.tenant_id = guest_id
         guest_user.is_guest = True

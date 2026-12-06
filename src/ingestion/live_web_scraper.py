@@ -418,12 +418,39 @@ class LiveWebScraper:
         except Exception:
             pass
 
+    @staticmethod
+    def _capm_defaults(currency: str) -> Tuple[float, float, float]:
+        """Returns sovereign (risk_free_rate, equity_risk_premium, terminal_growth_rate) by currency."""
+        curr_code = str(currency or "USD").upper()
+        table = {
+            "USD": (0.042, 0.048, 0.025),
+            "INR": (0.068, 0.060, 0.045),
+            "EUR": (0.024, 0.052, 0.020),
+            "GBP": (0.0425, 0.052, 0.022),
+            "CHF": (0.0065, 0.048, 0.015),
+            "JPY": (0.0105, 0.052, 0.012),
+            "CAD": (0.033, 0.049, 0.022),
+            "AUD": (0.043, 0.050, 0.025),
+            "SGD": (0.029, 0.050, 0.022),
+            "HKD": (0.037, 0.055, 0.025),
+            "CNY": (0.021, 0.062, 0.032),
+            "TWD": (0.016, 0.054, 0.022),
+            "KRW": (0.030, 0.056, 0.022),
+            "DKK": (0.023, 0.050, 0.020),
+            "SEK": (0.024, 0.050, 0.020),
+            "SAR": (0.046, 0.056, 0.028),
+            "AED": (0.045, 0.055, 0.028),
+            "BRL": (0.115, 0.075, 0.040),
+        }
+        return table.get(curr_code, (0.042, 0.052, 0.025))
+
     def discover_and_extract(
         self,
         domain: Optional[str] = None,
         market: str = "random",
         ticker: Optional[str] = None,
         entity_id: Optional[str] = None,
+        _skip_datalake: bool = False,
     ) -> Tuple[Dict[str, Any], Path, Path]:
         """
         Discovers a live company by entity_id, domain, or exact ticker, extracts statements, and exports
@@ -436,7 +463,7 @@ class LiveWebScraper:
 
             # Path 0: Institutional Data Lake Resolution (Big-4 Advisory, Global Banks, Fortune 500)
             lookup_key = (entity_id or "").strip() or (ticker or "").strip()
-            if lookup_key:
+            if lookup_key and not _skip_datalake:
                 try:
                     from src.datalake.catalog_store import institutional_catalog
                     from src.datalake.hydrator import entity_hydrator
@@ -455,7 +482,8 @@ class LiveWebScraper:
                     ):
                         hydrated = entity_hydrator.hydrate(ent)
                         raw = hydrated.company_data
-                        is_usd = str(raw.get("currency", ent.currency)).upper() == "USD"
+                        curr_str = str(raw.get("currency", ent.currency)).upper()
+                        def_rf, def_erp, def_tgr = self._capm_defaults(curr_str)
                         if "historicals" in raw and "years" in raw:
                             company_data = dict(raw)
                         else:
@@ -472,31 +500,38 @@ class LiveWebScraper:
                                 "exchange": raw.get("exchange") or ent.exchange or "Private Partnership",
                                 "industry": f"{ent.gics_sector} - {ent.sub_industry}".strip(" -"),
                                 "sector": ent.gics_sector,
-                                "currency": raw.get("currency", ent.currency),
-                                "currency_unit": raw.get("currency_unit", f"{ent.currency} Billions"),
+                                "currency": curr_str,
+                                "currency_unit": raw.get("currency_unit", f"{curr_str} Billions"),
                                 "shares_unit": raw.get("shares_unit", "Billions"),
                                 "standard": raw.get("standard", ent.accounting_standard),
-                                "fy_end_month": raw.get("fy_end_month", 12),
+                                "fy_end_month": raw.get("fy_end_month", 3 if ent.region == "INDIA" else 12),
                                 "current_market_price": float(raw.get("current_market_price") or 0.0),
                                 "shares_outstanding": float(raw.get("shares_outstanding") or 1.0),
                                 "market_cap": float(ent.market_cap_usd or ent.annual_revenue_usd or 50.0),
                                 "beta": float(raw.get("beta") or 1.0),
-                                "risk_free_rate": 0.042 if is_usd else 0.068,
-                                "equity_risk_premium": 0.055,
-                                "terminal_growth_rate": 0.03 if is_usd else 0.045,
+                                "risk_free_rate": def_rf,
+                                "equity_risk_premium": def_erp,
+                                "terminal_growth_rate": def_tgr,
                                 "exit_multiple_ev_ebitda": 14.0,
                                 "years": raw.get("years", ["FY23A", "FY24A", "FY25A"]),
                                 "historicals": hist_dict,
                             }
                             company_data = self._synthesize_canonical_company(synth_in)
-                            company_data["entity_id"] = ent.entity_id
-                            company_data["is_public"] = bool(raw.get("is_public", ent.is_public))
-                            company_data["model_archetype"] = ent.model_archetype.value
-                            company_data["entity_type"] = ent.entity_type.value
-                            company_data["valuation_basis"] = raw.get("valuation_basis", ent.valuation_basis)
-                            company_data["data_source"] = raw.get("data_source", ent.data_source)
-                            if not company_data["is_public"]:
-                                company_data["current_market_price"] = 0.0
+                        company_data["entity_id"] = ent.entity_id
+                        company_data["is_public"] = bool(raw.get("is_public", ent.is_public))
+                        company_data["model_archetype"] = ent.model_archetype.value
+                        company_data["entity_type"] = ent.entity_type.value
+                        company_data["valuation_basis"] = raw.get("valuation_basis", ent.valuation_basis)
+                        company_data["data_source"] = raw.get("data_source", ent.data_source)
+                        company_data["data_tier"] = hydrated.data_tier
+                        if "bank_metrics" in raw:
+                            company_data["bank_metrics"] = raw["bank_metrics"]
+                        if "advisory_metrics" in raw:
+                            company_data["advisory_metrics"] = raw["advisory_metrics"]
+                        if ent.peer_tickers:
+                            company_data["peer_tickers"] = list(ent.peer_tickers)
+                        if not company_data["is_public"]:
+                            company_data["current_market_price"] = 0.0
                         chosen_domain = ent.gics_sector
                 except Exception as exc:
                     logger.debug("Data Lake resolution fallback for '%s': %s", lookup_key, exc)
@@ -1122,26 +1157,7 @@ class LiveWebScraper:
         is_usd = str(c.get("currency", "USD")).upper() == "USD"
 
         curr_code = str(c.get("currency", "USD")).upper()
-        capm_defaults = {
-            "USD": (0.042, 0.048, 0.025),
-            "INR": (0.068, 0.060, 0.045),
-            "EUR": (0.024, 0.052, 0.020),
-            "GBP": (0.0425, 0.052, 0.022),
-            "CHF": (0.0065, 0.048, 0.015),
-            "JPY": (0.0105, 0.052, 0.012),
-            "CAD": (0.033, 0.049, 0.022),
-            "AUD": (0.043, 0.050, 0.025),
-            "SGD": (0.029, 0.050, 0.022),
-            "HKD": (0.037, 0.055, 0.025),
-            "CNY": (0.021, 0.062, 0.032),
-            "TWD": (0.016, 0.054, 0.022),
-            "KRW": (0.030, 0.056, 0.022),
-            "DKK": (0.023, 0.050, 0.020),
-            "SAR": (0.046, 0.056, 0.028),
-            "AED": (0.045, 0.055, 0.028),
-            "BRL": (0.115, 0.075, 0.040),
-        }
-        def_rf, def_erp, def_tgr = capm_defaults.get(curr_code, (0.042, 0.052, 0.025))
+        def_rf, def_erp, def_tgr = self._capm_defaults(curr_code)
         return {
             "metadata": {
                 "name": c["name"],
@@ -1153,8 +1169,9 @@ class LiveWebScraper:
                 "historical_years": c["years"],
                 "projection_years": ["FY26E", "FY27E", "FY28E", "FY29E", "FY30E"],
                 "description": (
-                    f"Live Yahoo Finance annual statements and quote for {c['name']} ({c['exchange']}); "
-                    "other assets and liabilities are aggregated to fit the engine's simplified schema."
+                    f"{c.get('data_source') or 'Financial statements and quote'} for {c['name']} ({c['exchange']})"
+                    + (f" [{c['data_tier']}]" if c.get("data_tier") else "")
+                    + "; other assets and liabilities are aggregated to fit the engine's simplified schema."
                 )
             },
             "historicals": hist,

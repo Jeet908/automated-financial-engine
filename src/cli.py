@@ -64,7 +64,7 @@ def process_file(
             if isinstance(data, dict) and (
                 isinstance(data.get("revenue"), list) or "metadata" in data
             ):
-                metadata = data.get("metadata", {"name": path.stem})
+                metadata = dict(data.get("metadata") or {"name": path.stem})
                 normalized = data
                 use_ingester = False
         except json.JSONDecodeError as exc:
@@ -107,6 +107,53 @@ def process_file(
     if not clean_name:
         clean_name = path.stem
 
+    # Compute unified 4-stage provenance & BS audit before compiling deliverables
+    base_eng = engine_output.get("Base") or engine_output.get("base") or {}
+    mo = base_eng.get("model_output")
+    dcf_b = base_eng.get("dcf") or base_eng.get("dcf_results") or {}
+    audit_passed = True
+    max_disc = 0.0
+    if mo and hasattr(mo, "bs_total_assets") and hasattr(mo, "bs_total_liab_equity") and mo.bs_total_assets:
+        for ta, tle in zip(mo.bs_total_assets, mo.bs_total_liab_equity):
+            diff = abs(float(ta) - float(tle))
+            if diff > max_disc:
+                max_disc = diff
+        audit_passed = max_disc < 1e-4
+
+    from financial_engine.audit.provenance import build_provenance_ledger
+
+    coa_map = (
+        normalized.get("coa_mapping_report")
+        if isinstance(normalized, dict)
+        else getattr(normalized, "coa_mapping_report", None)
+    ) or {"format": path.suffix, "standard": str(metadata.get("standard", "IND_AS"))}
+
+    try:
+        raw_bytes = path.read_bytes()
+    except Exception:
+        raw_bytes = str(path).encode("utf-8")
+
+    model_metrics = {
+        "revenue": float(getattr(mo, "is_revenue", [0.0])[-1]) if mo and getattr(mo, "is_revenue", None) else 0.0,
+        "ebitda": float(getattr(mo, "is_ebitda", [0.0])[-1]) if mo and getattr(mo, "is_ebitda", None) else 0.0,
+        "bs_total_assets": float(getattr(mo, "bs_total_assets", [0.0])[-1]) if mo and getattr(mo, "bs_total_assets", None) else 0.0,
+        "cf_operating": float(getattr(mo, "cf_operating", [0.0])[-1]) if mo and getattr(mo, "cf_operating", None) else 0.0,
+        "enterprise_value": float(dcf_b.get("enterprise_value", 0.0) or 0.0),
+        "equity_value": float(dcf_b.get("equity_value", 0.0) or 0.0),
+        "value_per_share": float(dcf_b.get("price_per_share", 0.0) or 0.0),
+    }
+    provenance = build_provenance_ledger(
+        job_id=str(metadata.get("job_id") or f"JOB-{clean_name[:16].upper()}"),
+        raw_input=raw_bytes,
+        coa_mapping=coa_map,
+        model_data=model_metrics,
+        invariant_status={"all_passed": audit_passed, "max_discrepancy": round(max_disc, 6)},
+    )
+    metadata["provenance_ledger"] = provenance
+    metadata["merkle_root_sha256"] = provenance.stage_4_merkle_root_sha256
+    metadata["audit_passed"] = audit_passed
+    metadata["max_discrepancy"] = round(max_disc, 6)
+
     print(f"[*] Compiling institutional 3-deliverable valuation pack into: {output_dir}")
     compiler = ExecutivePackCompiler()
     pack_res = compiler.compile_pack(
@@ -134,6 +181,9 @@ def process_file(
     pack_res["metadata"] = metadata
     pack_res["engine_output"] = engine_output
     pack_res["normalized"] = normalized
+    pack_res["provenance_ledger"] = provenance
+    pack_res["audit_passed"] = audit_passed
+    pack_res["max_discrepancy"] = round(max_disc, 6)
     pack_res["coa_mapping_report"] = (
         normalized.get("coa_mapping_report")
         if isinstance(normalized, dict)

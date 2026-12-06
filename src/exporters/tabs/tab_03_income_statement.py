@@ -55,7 +55,10 @@ def build_income_statement(wb, engine_output: dict):
     ws.cell(4, 1, "").font           = Font(bold=True)
 
     for c_idx, period in enumerate(all_periods, 2):
-        hdr = ws.cell(3, c_idx, str(period))
+        p_str = str(period)
+        if p_str and p_str[0] in ("=", "+", "-", "@", "\t", "\r"):
+            p_str = f"'{p_str}"
+        hdr = ws.cell(3, c_idx, p_str)
         hdr.font = Font(bold=True)
         hdr.alignment = Alignment(horizontal="center")
 

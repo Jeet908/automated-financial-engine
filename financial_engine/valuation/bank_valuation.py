@@ -41,8 +41,8 @@ def run_bank_excess_return_valuation(
     Computes Excess Return (Residual Income) equity valuation for deposit-taking banks:
       Equity Value = BV_0 + Sum(PV(PAT_t - Ke * BV_{t-1})) + PV(Terminal Excess Return)
     """
-    ke = max(0.05, float(cost_of_equity))
-    g = min(ke - 0.015, max(0.01, float(terminal_growth_rate)))
+    ke = max(0.04, float(cost_of_equity))
+    g = min(ke - 0.005, max(0.005, float(terminal_growth_rate)))
     bv0 = max(1e-6, float(opening_equity))
     shares = max(1e-6, float(shares_outstanding))
 
@@ -58,7 +58,8 @@ def run_bank_excess_return_valuation(
         df = 1.0 / ((1.0 + ke) ** idx)
         pv_er += er_t * df
 
-        delta_req_cet1 = max(0.0, (float(bv_end) - prev_bv) * target_cet1_ratio * rwa_to_equity_multiple * 0.15)
+        # Clean-surplus CET1 retention: FCFE = PAT - delta(Book Equity)
+        delta_req_cet1 = max(0.0, float(bv_end) - prev_bv)
         fcfe_list.append(round(float(pat) - delta_req_cet1, 4))
 
         roes.append(roe_t)
@@ -67,7 +68,7 @@ def run_bank_excess_return_valuation(
 
     n = len(proj_pat)
     last_er = excess_returns[-1] if excess_returns else 0.0
-    tv_er = (last_er * (1.0 + g)) / max(0.015, (ke - g))
+    tv_er = (last_er * (1.0 + g)) / max(0.005, (ke - g))
     pv_tv_er = tv_er / ((1.0 + ke) ** max(1, n))
 
     implied_equity = max(bv0 * 0.4, bv0 + pv_er + pv_tv_er)

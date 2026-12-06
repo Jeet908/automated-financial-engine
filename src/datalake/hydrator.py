@@ -302,6 +302,7 @@ class EntityHydrator:
             company_data, _, _ = scraper.discover_and_extract(
                 domain=entity.gics_sector,
                 ticker=entity.ticker,
+                _skip_datalake=True,
             )
             company_data["entity_id"] = entity.entity_id
             company_data["model_archetype"] = ModelArchetype.CORPORATE.value
@@ -310,7 +311,21 @@ class EntityHydrator:
             return company_data, "Tier 1 (Live Filings / Cached)", str(company_data.get("data_source", "LiveWebScraper"))
         except Exception as exc:
             logger.info("Using calibrated corporate lake seed for %s (%s)", entity.entity_id, exc)
-            rev = float(entity.annual_revenue_usd or 25.0)
+            from src.datalake.fx_service import get_fx_to_usd
+
+            fx = get_fx_to_usd(entity.currency)
+            rev_usd = float(entity.annual_revenue_usd or 25.0)
+            rev = rev_usd / fx if fx > 0 else rev_usd
+            mcap_usd = float(entity.market_cap_usd or rev_usd * 2.0)
+            mcap_local = mcap_usd / fx if fx > 0 else mcap_usd
+            if entity.currency == "INR":
+                rev *= 100.0
+                mcap_local *= 100.0
+                unit_label = "INR Crores"
+            else:
+                unit_label = f"{entity.currency} Billions"
+            shares = round(max(1.0, mcap_local / 25.0), 4)
+            price = round(mcap_local / shares, 2)
             hist_revs = [round(rev * 0.88, 2), round(rev * 0.94, 2), round(rev, 2)]
             return {
                 "entity_id": entity.entity_id,
@@ -320,9 +335,10 @@ class EntityHydrator:
                 "entity_type": entity.entity_type.value,
                 "model_archetype": ModelArchetype.CORPORATE.value,
                 "currency": entity.currency,
-                "currency_unit": f"{entity.currency} Billions",
+                "currency_unit": unit_label,
+                "shares_unit": "Crores" if entity.currency == "INR" else "Billions",
                 "standard": entity.accounting_standard,
-                "fy_end_month": 12,
+                "fy_end_month": 3 if entity.region == "INDIA" else 12,
                 "sector": entity.gics_sector,
                 "years": ["FY23A", "FY24A", "FY25A"],
                 "revenue": hist_revs,
@@ -344,8 +360,8 @@ class EntityHydrator:
                 "share_capital": [round(r * 0.10, 2) for r in hist_revs],
                 "retained_earnings": [round(r * 0.30, 2) for r in hist_revs],
                 "capex": [round(r * 0.05, 2) for r in hist_revs],
-                "shares_outstanding": 1.0,
-                "current_market_price": round(entity.market_cap_usd or rev * 2.0, 2),
+                "shares_outstanding": shares,
+                "current_market_price": price,
                 "beta": 1.0,
                 "data_source": "ValuCore Fortune/Global 500 Lake Seed",
             }, "Tier 3 (Calibrated Lake Seed)", "ValuCore Fortune/Global 500 Lake Seed"

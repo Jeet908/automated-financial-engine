@@ -189,19 +189,25 @@ def live_scrape_task(
                 for c in model.audit_certificate.checks
             ],
         }
-        model_metrics = {
-            "enterprise_value": float(model.enterprise_value),
-            "equity_value": float(model.equity_value),
-            "value_per_share": float(model.value_per_share),
-            "wacc": float(model.wacc),
-        }
-        provenance = build_provenance_ledger(
-            job_id=job_id,
-            raw_input=pipeline.get("company", {}),
-            coa_mapping=coa_map,
-            model_data=model_metrics,
-            invariant_status=inv_dict,
-        )
+        provenance = pipeline.get("provenance_ledger")
+        if provenance is None:
+            model_metrics = {
+                "revenue": float(getattr(model.income_statement, "revenue", [0.0])[-1]),
+                "ebitda": float(getattr(model.income_statement, "ebitda", [0.0])[-1]),
+                "bs_total_assets": float(getattr(model.balance_sheet, "total_assets", [0.0])[-1]),
+                "cf_operating": float(getattr(model.cash_flow, "operating_cash_flow", [0.0])[-1]),
+                "enterprise_value": float(model.enterprise_value),
+                "equity_value": float(model.equity_value),
+                "value_per_share": float(model.value_per_share),
+                "wacc": float(model.wacc),
+            }
+            provenance = build_provenance_ledger(
+                job_id=job_id,
+                raw_input=pipeline.get("company", {}),
+                coa_mapping=coa_map,
+                model_data=model_metrics,
+                invariant_status=inv_dict,
+            )
         with database.SessionLocal() as db:
             existing_entry = db.query(AuditLedgerEntry).filter(AuditLedgerEntry.job_id == job_id).first()
             if not existing_entry:
@@ -219,20 +225,40 @@ def live_scrape_task(
                 db.commit()
 
         bank_valuation_summary = None
+        equity_val_out = float(model.equity_value)
+        ev_out = float(model.enterprise_value)
+        discount_rate_out = float(model.wacc)
         if company.get("model_archetype") == "bank_fi":
             try:
                 from financial_engine.valuation.bank_valuation import run_bank_excess_return_valuation
 
                 ke_val = float(getattr(model.dcf_result.wacc_details, "cost_of_equity", model.wacc))
-                bv0 = float(model.balance_sheet.total_equity[0] if getattr(model.balance_sheet, "total_equity", None) else model.equity_value * 0.6)
+                n_hist = len(getattr(model.config.metadata, "historical_years", None) or [])
+                all_eq = list(getattr(model.balance_sheet, "total_equity", []) or [])
+                all_pat = list(getattr(model.income_statement, "pat", []) or [])
+                if n_hist > 0 and len(all_eq) > n_hist and len(all_pat) > n_hist:
+                    bv0 = float(all_eq[n_hist - 1])
+                    proj_pat = all_pat[n_hist:]
+                    proj_eq = all_eq[n_hist:]
+                else:
+                    bv0 = float(all_eq[0] if all_eq else model.equity_value * 0.6)
+                    proj_pat = all_pat
+                    proj_eq = all_eq
+                b_metrics = company.get("bank_metrics", {}) or {}
+                cet1_ratio = float(b_metrics.get("cet1_pct", 13.5)) / 100.0
                 b_res = run_bank_excess_return_valuation(
                     opening_equity=bv0,
-                    proj_pat=list(model.income_statement.pat),
-                    proj_equity=list(model.balance_sheet.total_equity),
+                    proj_pat=proj_pat,
+                    proj_equity=proj_eq,
                     cost_of_equity=ke_val,
                     terminal_growth_rate=float(model.dcf_result.terminal_growth_rate),
                     shares_outstanding=float(model.dcf_result.shares_outstanding),
+                    target_cet1_ratio=cet1_ratio,
                 )
+                fair_value = float(b_res.value_per_share)
+                equity_val_out = float(b_res.implied_equity_value)
+                ev_out = equity_val_out
+                discount_rate_out = float(b_res.cost_of_equity)
                 bank_valuation_summary = {
                     "methodology": "Excess Return (Residual Income) + CET1 FCFE",
                     "cost_of_equity_pct": round(b_res.cost_of_equity * 100.0, 2),
@@ -240,11 +266,123 @@ def live_scrape_task(
                     "implied_pb": round(b_res.implied_pb, 2),
                     "roe_ke_spread_bps": b_res.roe_ke_spread_bps,
                     "excess_return_value_per_share": round(b_res.value_per_share, 2),
-                    "bank_metrics": company.get("bank_metrics", {}),
+                    "cet1_constrained_fcfe": b_res.cet1_constrained_fcfe,
+                    "bank_metrics": b_metrics,
                 }
             except Exception as exc:
                 logger.warning("Bank excess-return summary note for %s: %s", job_id, exc)
 
+        sensitivity_out = {
+            "center_wacc": round(float(model.wacc), 4),
+            "center_growth": round(float(model.dcf_result.terminal_growth_rate), 4),
+            "fcff_list": [round(float(x), 2) for x in model.dcf_result.fcff],
+            "base_debt": round(float(model.dcf_result.base_debt), 2),
+            "base_cash": round(float(model.dcf_result.base_cash), 2),
+            "shares_outstanding": round(float(model.dcf_result.shares_outstanding), 4),
+            "current_market_price": round(float(current_price), 2),
+            "row_values": [round(float(v), 4) for v in model.sensitivity.row_values],
+            "col_values": [round(float(v), 4) for v in model.sensitivity.col_values],
+            "matrix": [[round(float(p), 2) for p in row] for row in model.sensitivity.matrix],
+        }
+        monte_carlo_out = {
+            "iterations": model.monte_carlo.iterations,
+            "mean_price": round(float(model.monte_carlo.mean_price), 2),
+            "median_price": round(float(model.monte_carlo.median_price), 2),
+            "std_dev": round(float(model.monte_carlo.std_dev), 2),
+            "min_price": round(float(model.monte_carlo.min_price), 2),
+            "max_price": round(float(model.monte_carlo.max_price), 2),
+            "pct_5": round(float(model.monte_carlo.pct_5), 2),
+            "pct_10": round(float(model.monte_carlo.pct_10), 2),
+            "pct_25": round(float(model.monte_carlo.pct_25), 2),
+            "pct_75": round(float(model.monte_carlo.pct_75), 2),
+            "pct_90": round(float(model.monte_carlo.pct_90), 2),
+            "pct_95": round(float(model.monte_carlo.pct_95), 2),
+            "prob_undervalued": round(float(model.monte_carlo.prob_undervalued), 1),
+            "histogram_bins": [round(float(b), 2) for b in model.monte_carlo.histogram_bins],
+            "histogram_counts": [int(c) for c in model.monte_carlo.histogram_counts],
+        }
+        if bank_valuation_summary is not None:
+            try:
+                import numpy as np
+                from financial_engine.valuation.bank_valuation import run_bank_excess_return_valuation
+
+                c_ke = b_res.cost_of_equity
+                c_g = b_res.terminal_growth_rate
+                ke_rows = [round(max(0.04, c_ke + d), 4) for d in (-0.01, -0.005, 0.0, 0.005, 0.01)]
+                g_cols = [round(max(0.005, c_g + d), 4) for d in (-0.005, -0.0025, 0.0, 0.0025, 0.005)]
+                bank_mat = [
+                    [
+                        round(
+                            run_bank_excess_return_valuation(
+                                opening_equity=bv0,
+                                proj_pat=proj_pat,
+                                proj_equity=proj_eq,
+                                cost_of_equity=r_ke,
+                                terminal_growth_rate=c_gr,
+                                shares_outstanding=float(model.dcf_result.shares_outstanding),
+                                target_cet1_ratio=cet1_ratio,
+                            ).value_per_share,
+                            2,
+                        )
+                        for c_gr in g_cols
+                    ]
+                    for r_ke in ke_rows
+                ]
+                sensitivity_out = {
+                    "center_wacc": round(c_ke, 4),
+                    "center_growth": round(c_g, 4),
+                    "fcff_list": [],
+                    "base_debt": 0.0,
+                    "base_cash": 0.0,
+                    "shares_outstanding": round(float(model.dcf_result.shares_outstanding), 4),
+                    "current_market_price": round(float(current_price), 2),
+                    "row_values": ke_rows,
+                    "col_values": g_cols,
+                    "matrix": bank_mat,
+                }
+                rng = np.random.default_rng(42)
+                n_iter = 2000
+                sim_prices = np.empty(n_iter, dtype=float)
+                ke_s = rng.normal(c_ke, 0.0075, n_iter)
+                g_s = rng.normal(c_g, 0.005, n_iter)
+                pat_s = rng.normal(1.0, 0.08, n_iter)
+                sh_out = float(model.dcf_result.shares_outstanding)
+                for idx in range(n_iter):
+                    sim_prices[idx] = run_bank_excess_return_valuation(
+                        opening_equity=bv0,
+                        proj_pat=[p * float(pat_s[idx]) for p in proj_pat],
+                        proj_equity=proj_eq,
+                        cost_of_equity=float(ke_s[idx]),
+                        terminal_growth_rate=float(g_s[idx]),
+                        shares_outstanding=sh_out,
+                        target_cet1_ratio=cet1_ratio,
+                    ).value_per_share
+                hist_c, hist_b = np.histogram(sim_prices, bins=15)
+                prob_uv = float(np.mean(sim_prices > current_price) * 100.0) if current_price > 0 else 50.0
+                monte_carlo_out = {
+                    "iterations": n_iter,
+                    "mean_price": round(float(np.mean(sim_prices)), 2),
+                    "median_price": round(float(np.median(sim_prices)), 2),
+                    "std_dev": round(float(np.std(sim_prices)), 2),
+                    "min_price": round(float(np.min(sim_prices)), 2),
+                    "max_price": round(float(np.max(sim_prices)), 2),
+                    "pct_5": round(float(np.percentile(sim_prices, 5)), 2),
+                    "pct_10": round(float(np.percentile(sim_prices, 10)), 2),
+                    "pct_25": round(float(np.percentile(sim_prices, 25)), 2),
+                    "pct_75": round(float(np.percentile(sim_prices, 75)), 2),
+                    "pct_90": round(float(np.percentile(sim_prices, 90)), 2),
+                    "pct_95": round(float(np.percentile(sim_prices, 95)), 2),
+                    "prob_undervalued": round(prob_uv, 1),
+                    "histogram_bins": [round(float(b), 2) for b in hist_b],
+                    "histogram_counts": [int(c) for c in hist_c],
+                }
+            except Exception as exc:
+                logger.warning("Bank sensitivity/MC fallback for %s: %s", job_id, exc)
+
+        is_private_advisory = (
+            company.get("model_archetype") == "advisory_partnership"
+            or not bool(company.get("is_public", True))
+        )
         result = {
             "status": "success",
             "merkle_root_sha256": provenance.stage_4_merkle_root_sha256,
@@ -255,12 +393,15 @@ def live_scrape_task(
                 "exchange": company["exchange"],
                 "industry": company["industry"],
                 "currency": company["currency"],
-                "current_market_price": current_price,
-                "fair_value_per_share": round(fair_value, 2),
-                "upside_pct": round((fair_value / current_price - 1) * 100, 2) if current_price > 0 else 0,
-                "wacc": round(model.wacc * 100, 2),
-                "enterprise_value": round(model.enterprise_value, 2),
-                "equity_value": round(model.equity_value, 2),
+                "is_public": bool(company.get("is_public", True)),
+                "model_archetype": company.get("model_archetype", "corporate"),
+                "valuation_basis": company.get("valuation_basis", "dcf_and_comps"),
+                "current_market_price": 0.0 if is_private_advisory else current_price,
+                "fair_value_per_share": 0.0 if is_private_advisory else round(fair_value, 2),
+                "upside_pct": 0.0 if (is_private_advisory or current_price <= 0) else round((fair_value / current_price - 1) * 100, 2),
+                "wacc": round(discount_rate_out * 100, 2),
+                "enterprise_value": round(ev_out, 2),
+                "equity_value": round(equity_val_out, 2),
             },
             "accounting_audit": {
                 "overall_status": model.audit_certificate.overall_status,
@@ -281,7 +422,7 @@ def live_scrape_task(
                     "Base": {
                         "wacc": float(model.wacc),
                         "dcf": {
-                            "enterprise_value": float(model.enterprise_value),
+                            "enterprise_value": float(ev_out),
                             "pv_tv": float(getattr(model.dcf_result, "pv_terminal_value", getattr(model.dcf_result, "pv_tv", 0.0))),
                             "terminal_growth_rate": float(getattr(model.dcf_result, "terminal_growth_rate", 0.025)),
                             "beta": float(getattr(model, "beta", 1.0)),
@@ -291,35 +432,8 @@ def live_scrape_task(
                 meta={"data_tier": company.get("data_tier", "")},
                 pain_points=getattr(model, "pain_points", None),
             ),
-            "sensitivity": {
-                "center_wacc": round(float(model.wacc), 4),
-                "center_growth": round(float(model.dcf_result.terminal_growth_rate), 4),
-                "fcff_list": [round(float(x), 2) for x in model.dcf_result.fcff],
-                "base_debt": round(float(model.dcf_result.base_debt), 2),
-                "base_cash": round(float(model.dcf_result.base_cash), 2),
-                "shares_outstanding": round(float(model.dcf_result.shares_outstanding), 4),
-                "current_market_price": round(float(current_price), 2),
-                "row_values": [round(float(v), 4) for v in model.sensitivity.row_values],
-                "col_values": [round(float(v), 4) for v in model.sensitivity.col_values],
-                "matrix": [[round(float(p), 2) for p in row] for row in model.sensitivity.matrix],
-            },
-            "monte_carlo": {
-                "iterations": model.monte_carlo.iterations,
-                "mean_price": round(float(model.monte_carlo.mean_price), 2),
-                "median_price": round(float(model.monte_carlo.median_price), 2),
-                "std_dev": round(float(model.monte_carlo.std_dev), 2),
-                "min_price": round(float(model.monte_carlo.min_price), 2),
-                "max_price": round(float(model.monte_carlo.max_price), 2),
-                "pct_5": round(float(model.monte_carlo.pct_5), 2),
-                "pct_10": round(float(model.monte_carlo.pct_10), 2),
-                "pct_25": round(float(model.monte_carlo.pct_25), 2),
-                "pct_75": round(float(model.monte_carlo.pct_75), 2),
-                "pct_90": round(float(model.monte_carlo.pct_90), 2),
-                "pct_95": round(float(model.monte_carlo.pct_95), 2),
-                "prob_undervalued": round(float(model.monte_carlo.prob_undervalued), 1),
-                "histogram_bins": [round(float(b), 2) for b in model.monte_carlo.histogram_bins],
-                "histogram_counts": [int(c) for c in model.monte_carlo.histogram_counts],
-            },
+            "sensitivity": sensitivity_out,
+            "monte_carlo": monte_carlo_out,
             "dupont_roe": getattr(model, "dupont_roe", None),
             "files": download_links,
             "_s3_keys": s3_keys,
@@ -458,14 +572,14 @@ def generate_pack_task(
                     },
                     "valuation_inputs": {
                         "risk_free_rate": 0.068 if str(meta.get("currency", "INR")).upper() == "INR" else 0.042,
-                        "beta": 1.0,
-                        "equity_risk_premium": 0.055,
-                        "pretax_cost_of_debt": 0.085,
+                        "beta": 0.90,
+                        "equity_risk_premium": 0.070 if str(meta.get("currency", "INR")).upper() == "INR" else 0.055,
+                        "pretax_cost_of_debt": 0.090,
                         "debt_weight": 0.20,
-                        "terminal_growth_rate": float(dcf_base.get("terminal_growth_rate", 0.04)),
+                        "terminal_growth_rate": float(dcf_base.get("terminal_growth_rate", 0.05)),
                         "shares_outstanding": float(dcf_base.get("shares", 10.0) or 10.0),
-                        "exit_multiple_ev_ebitda": 12.0,
-                        "current_market_price": float(dcf_base.get("price_per_share", 100.0) or 100.0),
+                        "exit_multiple_ev_ebitda": 8.0,
+                        "current_market_price": float(meta.get("current_market_price") or dcf_base.get("price_per_share", 100.0) or 100.0),
                     },
                 }
                 (workspace / "engine_config.json").write_text(json.dumps(cfg_payload, indent=2), encoding="utf-8")
@@ -478,10 +592,6 @@ def generate_pack_task(
         memo_md_path = output_dir / "investment_memo.md"
         val_json_path = output_dir / "valuation_output.json"
         try:
-            audit_json_path.write_text(
-                json.dumps({"status": "PASSED", "job_id": job_id, "company": meta.get("name")}, indent=2),
-                encoding="utf-8",
-            )
             memo_md_path.write_text(
                 f"# Investment & Valuation Memo — {meta.get('name', 'Uploaded Company')}\n\n"
                 f"- **Enterprise Value:** {meta.get('currency', 'INR')} {float(pack.get('preview', {}).get('ev_base', 0.0)):,.2f}\n"
@@ -494,7 +604,7 @@ def generate_pack_task(
                 encoding="utf-8",
             )
         except Exception as exc:
-            logger.warning("Non-fatal: could not write upload parity files for %s: %s", job_id, exc)
+            logger.warning("Non-fatal: could not write upload memo/valuation files for %s: %s", job_id, exc)
 
         files = {
             "zip_pack": pack.get("zip_path"),
@@ -578,6 +688,23 @@ def generate_pack_task(
             "max_discrepancy": max_disc,
             "checks": bs_checks,
         }
+        try:
+            audit_json_path.write_text(
+                json.dumps(
+                    {
+                        "status": accounting_audit["overall_status"],
+                        "is_valid": all_passed,
+                        "max_discrepancy": max_disc,
+                        "checks": bs_checks,
+                        "job_id": job_id,
+                        "company": meta.get("name"),
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except Exception as exc:
+            logger.warning("Non-fatal: could not write audit_certificate.json for %s: %s", job_id, exc)
 
         # Build 4-Stage Cryptographic SHA-256 Provenance Ledger using real audit state
         raw_bytes = b""
@@ -596,13 +723,23 @@ def generate_pack_task(
             "max_discrepancy": max_disc,
             "checks": bs_checks,
         }
-        provenance = build_provenance_ledger(
-            job_id=job_id,
-            raw_input=raw_bytes or input_path,
-            coa_mapping=coa_map,
-            model_data={"source_file": Path(input_path).name},
-            invariant_status=inv_dict,
-        )
+        provenance = pack.get("provenance_ledger")
+        if provenance is None:
+            provenance = build_provenance_ledger(
+                job_id=job_id,
+                raw_input=raw_bytes or input_path,
+                coa_mapping=coa_map,
+                model_data={
+                    "revenue": float(getattr(mo, "is_revenue", [0.0])[-1]) if mo and getattr(mo, "is_revenue", None) else 0.0,
+                    "ebitda": float(getattr(mo, "is_ebitda", [0.0])[-1]) if mo and getattr(mo, "is_ebitda", None) else 0.0,
+                    "bs_total_assets": float(getattr(mo, "bs_total_assets", [0.0])[-1]) if mo and getattr(mo, "bs_total_assets", None) else 0.0,
+                    "cf_operating": float(getattr(mo, "cf_operating", [0.0])[-1]) if mo and getattr(mo, "cf_operating", None) else 0.0,
+                    "enterprise_value": float(preview.get("ev_base", 0.0)),
+                    "equity_value": float(preview.get("equity_base", 0.0)),
+                    "value_per_share": float(preview.get("price_per_share", 0.0)),
+                },
+                invariant_status=inv_dict,
+            )
         with database.SessionLocal() as db:
             existing_entry = db.query(AuditLedgerEntry).filter(AuditLedgerEntry.job_id == job_id).first()
             if not existing_entry:
@@ -656,31 +793,58 @@ def generate_pack_task(
                 "matrix": matrix,
             }
 
-        # Real 10,000-Path Monte Carlo Simulation
+        # Parameter-perturbed Monte Carlo DCF Simulation on uploads
         monte_carlo: dict[str, Any] | None = None
+        curr_market = float(meta.get("current_market_price") or 0.0)
         if price_per_share > 0:
-            mc_mean = price_per_share
-            mc_std = round(mc_mean * 0.12, 2)
             try:
                 import numpy as np
+
                 rng = np.random.default_rng(42)
-                sim_prices = rng.normal(loc=mc_mean, scale=mc_std, size=10000)
-                sim_prices = np.clip(sim_prices, mc_mean * 0.4, mc_mean * 2.2)
-                hist_c, hist_b = np.histogram(sim_prices, bins=10)
+                n_iter = 2000
+                if fcff_list and shares_val > 0:
+                    w_center = wacc_pct / 100.0
+                    g_center = tgr_val
+                    w_draws = np.clip(rng.normal(w_center, 0.0075, n_iter), 0.03, 0.30)
+                    g_draws = rng.normal(g_center, 0.005, n_iter)
+                    g_draws = np.minimum(g_draws, w_draws - 0.005)
+                    fcff_mults = np.clip(rng.normal(1.0, 0.08, n_iter), 0.5, 1.8)
+                    sim_prices = np.empty(n_iter, dtype=float)
+                    n_p = len(fcff_list)
+                    fcff_arr = np.array(fcff_list, dtype=float)
+                    for idx in range(n_iter):
+                        w_i = float(w_draws[idx])
+                        g_i = float(g_draws[idx])
+                        cfs = fcff_arr * float(fcff_mults[idx])
+                        pv_f = sum(float(cfs[k]) / ((1.0 + w_i) ** (k + 1)) for k in range(n_p))
+                        tv_i = (float(cfs[-1]) * (1.0 + g_i)) / max(0.005, w_i - g_i)
+                        pv_tv = tv_i / ((1.0 + w_i) ** n_p)
+                        eq_i = pv_f + pv_tv - base_debt_val
+                        sim_prices[idx] = eq_i / shares_val
+                else:
+                    mc_std_fb = round(price_per_share * 0.12, 2)
+                    sim_prices = np.clip(
+                        rng.normal(loc=price_per_share, scale=mc_std_fb, size=n_iter),
+                        price_per_share * 0.4,
+                        price_per_share * 2.2,
+                    )
+
+                hist_c, hist_b = np.histogram(sim_prices, bins=15)
                 bins = [round(float(b), 2) for b in hist_b]
                 counts = [int(c) for c in hist_c]
-                curr_market = float(meta.get("current_market_price", mc_mean * 0.9))
-                prob_undervalued = round(float(np.mean(sim_prices > curr_market) * 100.0), 1)
+                prob_undervalued = round(float(np.mean(sim_prices > curr_market) * 100.0), 1) if curr_market > 0 else 0.0
                 p5 = round(float(np.percentile(sim_prices, 5)), 2)
                 p95 = round(float(np.percentile(sim_prices, 95)), 2)
                 median_p = round(float(np.median(sim_prices)), 2)
+                mean_p = round(float(np.mean(sim_prices)), 2)
+                std_p = round(float(np.std(sim_prices)), 2)
                 min_p = round(float(np.min(sim_prices)), 2)
                 max_p = round(float(np.max(sim_prices)), 2)
                 monte_carlo = {
-                    "iterations": 10000,
-                    "mean_price": round(mc_mean, 2),
+                    "iterations": n_iter,
+                    "mean_price": mean_p,
                     "median_price": median_p,
-                    "std_dev": mc_std,
+                    "std_dev": std_p,
                     "min_price": min_p,
                     "max_price": max_p,
                     "p5_var": p5,
@@ -730,15 +894,17 @@ def generate_pack_task(
         rev_base = float(preview.get("revenue", 0.0) or 0.0)
         pat_base = float(preview.get("pat", 0.0) or 0.0)
         assets_base = float(mo.bs_total_assets[-1]) if (mo and getattr(mo, "bs_total_assets", None)) else 0.0
+        book_equity_base = float(mo.bs_total_equity[-1]) if (mo and getattr(mo, "bs_total_equity", None)) else 0.0
         dupont_roe = {
             "years": dupont_years,
             "periods": dupont_periods,
-            "roe": round(pat_base / equity_base * 100.0, 2) if equity_base > 0 else None,
+            "roe": round(pat_base / book_equity_base * 100.0, 2) if book_equity_base > 0 else None,
             "net_profit_margin": round(pat_base / rev_base * 100.0, 2) if rev_base > 0 else None,
             "asset_turnover": round(rev_base / assets_base, 2) if assets_base > 0 else None,
-            "financial_leverage": round(assets_base / equity_base, 2) if (assets_base > 0 and equity_base > 0) else None,
+            "financial_leverage": round(assets_base / book_equity_base, 2) if (assets_base > 0 and book_equity_base > 0) else None,
         }
 
+        upside_val = round((price_per_share / curr_market - 1.0) * 100.0, 2) if (curr_market > 0 and price_per_share > 0) else 0.0
         result = {
             "status": "success",
             "merkle_root_sha256": provenance.stage_4_merkle_root_sha256,
@@ -748,9 +914,9 @@ def generate_pack_task(
                 "exchange": "Client Private Ledger",
                 "industry": str(meta.get("display_standard", "Enterprise Financial Model")),
                 "currency": currency,
-                "current_market_price": round(price_per_share, 2),
+                "current_market_price": round(curr_market, 2),
                 "fair_value_per_share": round(price_per_share, 2),
-                "upside_pct": round(float(preview.get("cagr", 0.08)) * 100.0, 2),
+                "upside_pct": upside_val,
                 "wacc": wacc_pct,
                 "enterprise_value": round(ev_base, 2),
                 "equity_value": round(equity_base, 2),

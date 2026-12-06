@@ -12,6 +12,13 @@ def _col(c: int) -> str:
     return get_column_letter(c)
 
 
+def _safe_excel_val(val):
+    """Prevent Excel formula injection (CWE-1236) on untrusted string inputs."""
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{val}"
+    return val
+
+
 def build_raw_data(wb, normalized):
     """
     normalized — NormalizedFinancials Pydantic object OR dict.
@@ -40,7 +47,7 @@ def build_raw_data(wb, normalized):
     # Header row
     ws.cell(4, 1, "Line Item").font = Font(bold=True)
     for c_idx, period in enumerate(periods, 2):
-        ws.cell(4, c_idx, str(period)).font = Font(bold=True)
+        ws.cell(4, c_idx, _safe_excel_val(str(period))).font = Font(bold=True)
 
     # Dump each field
     skip_fields = {"standard", "currency", "unit", "multiplier", "fiscal_year_end",
@@ -51,19 +58,28 @@ def build_raw_data(wb, normalized):
         if field in skip_fields:
             continue
 
-        ws.cell(row, 1, field.replace("_", " ").title())
+        ws.cell(row, 1, _safe_excel_val(field.replace("_", " ").title()))
         ws.cell(row, 1).font = Font(bold=False)
 
         if isinstance(value, (list, tuple)):
             for c_idx, val in enumerate(value, 2):
-                cell = ws.cell(row, c_idx, val if val is not None else "")
+                safe_v = _safe_excel_val(val) if val is not None else ""
+                cell = ws.cell(row, c_idx, safe_v)
                 cell.font = Font(color=S.BLUE)
                 if isinstance(val, float):
                     cell.number_format = S.currency_format
         elif isinstance(value, dict):
             for c_idx, (k, v) in enumerate(value.items(), 2):
-                safe_v = str(v) if isinstance(v, (list, dict, tuple, set)) else v
-                cell = ws.cell(row, c_idx, safe_v if safe_v is not None else "")
+                if k == "provenance_ledger":
+                    continue
+                if isinstance(v, (int, float, bool, str)):
+                    safe_v = v
+                elif v is None:
+                    safe_v = ""
+                else:
+                    safe_v = str(v)
+                safe_v = _safe_excel_val(safe_v)
+                cell = ws.cell(row, c_idx, safe_v)
                 cell.font = Font(color=S.BLUE)
                 if isinstance(safe_v, float):
                     cell.number_format = S.currency_format
@@ -73,18 +89,18 @@ def build_raw_data(wb, normalized):
             if isinstance(value, float):
                 cell.number_format = S.currency_format
         else:
-            cell = ws.cell(row, 2, str(value) if value is not None else "")
+            cell = ws.cell(row, 2, _safe_excel_val(str(value)) if value is not None else "")
             cell.font = Font(color=S.BLUE)
 
         row += 1
 
     # Also dump metadata row
     ws.cell(row + 1, 1, "Standard").font = Font(bold=True)
-    ws.cell(row + 1, 2, data.get("standard", "")).font = Font(color=S.BLUE)
+    ws.cell(row + 1, 2, _safe_excel_val(data.get("standard", ""))).font = Font(color=S.BLUE)
     ws.cell(row + 2, 1, "Currency").font = Font(bold=True)
-    ws.cell(row + 2, 2, data.get("currency", "")).font = Font(color=S.BLUE)
+    ws.cell(row + 2, 2, _safe_excel_val(data.get("currency", ""))).font = Font(color=S.BLUE)
     ws.cell(row + 3, 1, "Unit").font = Font(bold=True)
-    ws.cell(row + 3, 2, data.get("unit", "")).font = Font(color=S.BLUE)
+    ws.cell(row + 3, 2, _safe_excel_val(data.get("unit", ""))).font = Font(color=S.BLUE)
     ws.cell(row + 4, 1, "Multiplier").font = Font(bold=True)
     ws.cell(row + 4, 2, data.get("multiplier", 1)).font = Font(color=S.BLUE)
 

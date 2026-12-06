@@ -628,22 +628,21 @@ export async function openAuditLedgerModal(jobId = null) {
     }
 
     if (!currentId) {
-        if (merkleEl) merkleEl.textContent = '8c78f1be93c078d8c74b1aaeed859cac4d33f5d0f669fe47b7ed631d1d2aae18';
-        if (stage1El) stage1El.textContent = 'Curated Regulatory Filings Ingest';
-        if (stage3El) stage3El.textContent = 'Verified Closed-Loop 3-Statement Architecture';
-        renderDefaultChecks();
+        if (merkleEl) merkleEl.textContent = 'Run a valuation to compute a job-specific SHA-256 Merkle root.';
+        if (stage1El) stage1El.textContent = 'Pending Valuation Run';
+        if (stage3El) stage3El.textContent = 'Pending 3-Statement & DCF Solve';
+        if (checksContainer) {
+            checksContainer.replaceChildren();
+            const note = document.createElement('div');
+            note.className = 'text-muted';
+            note.style.padding = '8px 0';
+            note.textContent = 'No active valuation job selected. Run a valuation to inspect live invariant checks.';
+            checksContainer.appendChild(note);
+        }
         const copyBtn = document.getElementById('btn-copy-audit-cert');
         if (copyBtn) {
             copyBtn.onclick = () => {
-                const sampleCert = {
-                    attestation: "MarketLens Analytics Big-4 Mathematical Invariant Certificate",
-                    merkle_root_sha256: "8c78f1be93c078d8c74b1aaeed859cac4d33f5d0f669fe47b7ed631d1d2aae18",
-                    overall_status: "PASSED",
-                    max_discrepancy: "0.000000e+00",
-                    invariants_passed: 6,
-                };
-                navigator.clipboard.writeText(JSON.stringify(sampleCert, null, 2));
-                showToast('Cryptographic certificate copied to clipboard!', 'success');
+                showToast('Run a valuation first to copy its cryptographic audit certificate.', 'info');
             };
         }
         return;
@@ -1455,8 +1454,13 @@ export function initValuation() {
             } else if (e.key === 'Enter') {
                 e.preventDefault();
                 if (items.length && typeaheadIndex >= 0 && items[typeaheadIndex]) {
-                    const selTicker = items[typeaheadIndex].dataset.ticker;
-                    selectTicker(selTicker, false);
+                    const selItem = items[typeaheadIndex];
+                    selectTicker(
+                        selItem.dataset.ticker || '',
+                        false,
+                        selItem.dataset.entityId || '',
+                        selItem.dataset.name || ''
+                    );
                 } else {
                     hideTypeahead();
                     triggerLiveScrape();

@@ -2,6 +2,7 @@
 formula_checker.py
 FormulaChecker scans an Excel workbook for formula errors.
 """
+import re
 from dataclasses import dataclass, field
 from typing import List, Tuple
 import openpyxl
@@ -15,33 +16,78 @@ class FormulaCheckResult:
 
 
 class FormulaChecker:
-    ERROR_TOKENS = ["#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!"]
+    ERROR_TOKENS = ["#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#NULL!", "#SPILL!", "#CALC!"]
+    _SHEET_REF_RE = re.compile(r"'([^']+)'!")
 
     def __init__(self):
         pass
 
     def scan(self, xlsx_path: str) -> FormulaCheckResult:
         """
-        Scans xlsx_path for broken formula patterns using string matching.
+        Scans xlsx_path for broken formula patterns, missing cross-sheet references,
+        disallowed formulas in 08_Raw_Data, and cached evaluation error tokens.
         """
         wb = openpyxl.load_workbook(xlsx_path, data_only=False)
-        error_cells = []
+        wb_eval = openpyxl.load_workbook(xlsx_path, data_only=True)
+        error_cells: List[Tuple[str, str, str]] = []
+        seen_coords = set()
         total_formulas = 0
 
-        for sheetname in wb.sheetnames:
-            ws = wb[sheetname]
-            for row in ws.iter_rows():
-                for cell in row:
-                    val = cell.value
-                    if isinstance(val, str) and val.startswith("="):
-                        total_formulas += 1
-                        for err in self.ERROR_TOKENS:
-                            if err in val:
+        try:
+            valid_sheets = set(wb.sheetnames)
+            for sheetname in wb.sheetnames:
+                ws = wb[sheetname]
+                for row in ws.iter_rows():
+                    for cell in row:
+                        val = cell.value
+                        if isinstance(val, str) and val.startswith("="):
+                            total_formulas += 1
+                            if sheetname == "08_Raw_Data":
+                                key = (sheetname, cell.coordinate)
+                                if key not in seen_coords:
+                                    error_cells.append((sheetname, cell.coordinate, val))
+                                    seen_coords.add(key)
+                                continue
+                            # Check missing cross-sheet references
+                            for ref_sheet in self._SHEET_REF_RE.findall(val):
+                                if ref_sheet not in valid_sheets:
+                                    key = (sheetname, cell.coordinate)
+                                    if key not in seen_coords:
+                                        error_cells.append((sheetname, cell.coordinate, val))
+                                        seen_coords.add(key)
+                                    break
+                            # Check literal error tokens (ignore safe IFERROR/ISERROR fallbacks)
+                            upper_val = val.upper()
+                            if "IFERROR" not in upper_val and "ISERROR" not in upper_val:
+                                for err in self.ERROR_TOKENS:
+                                    if err in val:
+                                        key = (sheetname, cell.coordinate)
+                                        if key not in seen_coords:
+                                            error_cells.append((sheetname, cell.coordinate, val))
+                                            seen_coords.add(key)
+                                        break
+                        elif isinstance(val, str) and val in self.ERROR_TOKENS:
+                            key = (sheetname, cell.coordinate)
+                            if key not in seen_coords:
                                 error_cells.append((sheetname, cell.coordinate, val))
-                                break
+                                seen_coords.add(key)
+
+            for sheetname in wb_eval.sheetnames:
+                ws_eval = wb_eval[sheetname]
+                for row in ws_eval.iter_rows():
+                    for cell in row:
+                        val = cell.value
+                        if isinstance(val, str) and val in self.ERROR_TOKENS:
+                            key = (sheetname, cell.coordinate)
+                            if key not in seen_coords:
+                                error_cells.append((sheetname, cell.coordinate, val))
+                                seen_coords.add(key)
+        finally:
+            wb.close()
+            wb_eval.close()
 
         return FormulaCheckResult(
             error_cells=error_cells,
             has_errors=len(error_cells) > 0,
-            total_formulas_scanned=total_formulas
+            total_formulas_scanned=total_formulas,
         )

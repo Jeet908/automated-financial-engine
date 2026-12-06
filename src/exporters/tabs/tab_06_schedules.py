@@ -79,6 +79,7 @@ def build_schedules(wb, engine_output: dict):
         col  = _col(c_idx)
         prev = _col(c_idx - 1)
         IS_REV_ROW = 5
+        IS_COGS_ROW = 6
 
         ws.cell(WC["Receivables"], c_idx,
                 f"='03_Income_Statement'!{col}{IS_REV_ROW}/"
@@ -86,12 +87,12 @@ def build_schedules(wb, engine_output: dict):
         ws.cell(WC["Receivables"], c_idx).number_format = S.currency_format
 
         ws.cell(WC["Inventory"], c_idx,
-                f"='03_Income_Statement'!{col}{IS_REV_ROW}/"
+                f"='03_Income_Statement'!{col}{IS_COGS_ROW}/"
                 f"365*'02_Assumptions'!E{ASM_ROW_INV}").font = Font(color=S.GREEN)
         ws.cell(WC["Inventory"], c_idx).number_format = S.currency_format
 
         ws.cell(WC["Payables"], c_idx,
-                f"='03_Income_Statement'!{col}{IS_REV_ROW}/"
+                f"='03_Income_Statement'!{col}{IS_COGS_ROW}/"
                 f"365*'02_Assumptions'!E{ASM_ROW_PAY}").font = Font(color=S.GREEN)
         ws.cell(WC["Payables"], c_idx).number_format = S.currency_format
 

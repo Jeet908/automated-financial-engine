@@ -104,8 +104,10 @@ def build_balance_sheet(wb, engine_output: dict):
                 f"='06_Schedules'!{col}16").font = Font(color=S.GREEN)
         ws.cell(rows["Net Fixed Assets"], c_idx).number_format = S.currency_format
 
-        # Other assets — static / placeholder
-        ws.cell(rows["Other Assets"], c_idx, 0).font = Font(color=S.BLUE)
+        # Other assets — carry forward from prior period
+        prev = _col(c_idx - 1)
+        ws.cell(rows["Other Assets"], c_idx,
+                f"={prev}{rows['Other Assets']}").font = Font(color=S.BLACK)
         ws.cell(rows["Other Assets"], c_idx).number_format = S.currency_format
 
         # Payables from WC schedule
@@ -118,8 +120,9 @@ def build_balance_sheet(wb, engine_output: dict):
                 f"='06_Schedules'!{col}21").font = Font(color=S.GREEN)
         ws.cell(rows["Debt"], c_idx).number_format = S.currency_format
 
-        # Other liabilities — static
-        ws.cell(rows["Other Liabilities"], c_idx, 0).font = Font(color=S.BLUE)
+        # Other liabilities — carry forward from prior period
+        ws.cell(rows["Other Liabilities"], c_idx,
+                f"={prev}{rows['Other Liabilities']}").font = Font(color=S.BLACK)
         ws.cell(rows["Other Liabilities"], c_idx).number_format = S.currency_format
 
         # Share Capital — constant
