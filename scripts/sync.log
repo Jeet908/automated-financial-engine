@@ -26,3 +26,10 @@ operable program or batch file.
 'python' is not recognized as an internal or external command,
 operable program or batch file.
 [!] ERROR: Engine run failed with exit code 9009 
+======================================================== 
+[*] Weekly Sync Started: Sun 12/06/2026 12:17:54.72 
+======================================================== 
+[*] Step 1: Running financial engine... 
+'python' is not recognized as an internal or external command,
+operable program or batch file.
+[!] ERROR: Engine run failed with exit code 9009 
