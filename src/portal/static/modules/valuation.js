@@ -426,6 +426,26 @@ export async function handleUpload(file) {
     }
 }
 
+const CURR_SYMBOLS = {
+    INR: '₹', USD: '$', EUR: '€', GBP: '£', JPY: '¥', CNY: 'CN¥',
+    CHF: 'CHF ', HKD: 'HK$', SGD: 'S$', AUD: 'A$', CAD: 'C$',
+    KRW: '₩', TWD: 'NT$', DKK: 'kr ', SEK: 'kr ', NOK: 'kr ',
+    SAR: 'SAR ', AED: 'AED ', BRL: 'R$', MXN: 'MX$', ZAR: 'R ',
+};
+
+function getCurrencySymbol(currencyCode) {
+    const code = String(currencyCode || 'USD').trim().toUpperCase();
+    return CURR_SYMBOLS[code] || `${code} `;
+}
+
+function getCurrencyUnit(currencyCode, defaultNonInr = 'B', explicitUnit = null) {
+    if (explicitUnit) return explicitUnit;
+    const code = String(currencyCode || 'USD').trim().toUpperCase();
+    if (code === 'INR') return 'Cr';
+    if (code === 'JPY' || code === 'KRW') return 'B';
+    return defaultNonInr;
+}
+
 export function renderLiveDashboard(data) {
     const resultsDashboard = document.getElementById('results-dashboard');
     if (resultsDashboard) resultsDashboard.style.display = 'block';
@@ -434,14 +454,11 @@ export function renderLiveDashboard(data) {
     const files = data.files || {};
     const audit = data.accounting_audit || {};
     const monteCarlo = data.monte_carlo || {};
+    const bankVal = data.bank_valuation || null;
+    const isBankFi = Boolean(bankVal) || company.model_archetype === 'bank_fi' || data.model_archetype === 'bank_fi';
     const currCode = String(company.currency || 'USD').toUpperCase();
-    const CURR_SYMBOLS = {
-        INR: '₹', USD: '$', EUR: '€', GBP: '£', JPY: '¥', CNY: 'CN¥',
-        CHF: 'CHF ', HKD: 'HK$', SGD: 'S$', AUD: 'A$', CAD: 'C$',
-        KRW: '₩', TWD: 'NT$', DKK: 'kr ', SEK: 'kr ', SAR: 'SAR ', AED: 'AED ', BRL: 'R$',
-    };
-    const symbol = CURR_SYMBOLS[currCode] || `${currCode} `;
-    const unit = currCode === 'INR' ? 'Cr' : 'B';
+    const symbol = getCurrencySymbol(currCode);
+    const unit = getCurrencyUnit(currCode, 'B', company.unit);
     const value = Number(company.fair_value_per_share || 0);
     const market = Number(company.current_market_price || 0);
     const upside = Number(company.upside_pct || 0);
@@ -462,19 +479,53 @@ export function renderLiveDashboard(data) {
     const trustBadge = document.getElementById('res-trust-badge');
 
     if (resEntity) resEntity.textContent = `${company.name || 'Company'} (${company.ticker || ''})`;
-    if (resMeta) resMeta.textContent = `${company.industry || 'Public company'} · ${company.exchange || ''} · ${company.currency || ''} · Model output`;
+    if (resMeta) {
+        const modelLabel = isBankFi ? 'Excess Return (Residual Income) Model' : 'Model output';
+        resMeta.textContent = `${company.industry || (isBankFi ? 'Banking & Financial Institutions' : 'Public company')} · ${company.exchange || ''} · ${company.currency || ''} · ${modelLabel}`;
+    }
     if (valFairPrice) valFairPrice.textContent = isPrivateBenchmark ? 'EV Only' : `${symbol}${value.toFixed(2)}`;
     if (valMarketComp) valMarketComp.textContent = isPrivateBenchmark
         ? 'Private Partnership Benchmark (No Public Share Price)'
         : `Market Price: ${symbol}${market.toFixed(2)} (${upside >= 0 ? '+' : ''}${upside.toFixed(2)}% modeled upside)`;
-    if (valEv) valEv.textContent = `${symbol}${Number(company.enterprise_value || 0).toLocaleString()} ${unit}`;
-    if (valWaccTgr) valWaccTgr.textContent = `WACC: ${Number(company.wacc || 0).toFixed(2)}% · ${monteCarlo.iterations || 0} Monte Carlo iterations`;
-    if (valEquity) valEquity.textContent = `${symbol}${Number(company.equity_value || 0).toLocaleString()} ${unit}`;
-    if (valNetDebt) valNetDebt.textContent = 'Enterprise-to-equity bridge included';
+
+    if (isBankFi) {
+        const roePct = bankVal && (bankVal.roe_pct ?? (bankVal.roe != null ? (Number(bankVal.roe) <= 1 ? Number(bankVal.roe) * 100 : Number(bankVal.roe)) : null));
+        const kePct = bankVal && (bankVal.cost_of_equity_pct ?? bankVal.ke_pct ?? (bankVal.ke != null ? (Number(bankVal.ke) <= 1 ? Number(bankVal.ke) * 100 : Number(bankVal.ke)) : null));
+        const spreadBps = bankVal && (bankVal.roe_ke_spread_bps ?? bankVal.spread_bps ?? (roePct != null && kePct != null ? Math.round((Number(roePct) - Number(kePct)) * 100) : null));
+        const impliedPb = bankVal && (bankVal.implied_pb ?? bankVal.implied_p_b ?? bankVal.pb_multiple ?? null);
+
+        if (valEv) {
+            valEv.textContent = (!company.enterprise_value && impliedPb != null)
+                ? `${Number(impliedPb).toFixed(2)}x P/B`
+                : `${symbol}${Number(company.enterprise_value || 0).toLocaleString()} ${unit}`;
+        }
+        if (valWaccTgr) {
+            const pbPart = impliedPb != null ? `Implied P/B: ${Number(impliedPb).toFixed(2)}x` : 'Residual Income';
+            const kePart = kePct != null ? `Ke: ${Number(kePct).toFixed(2)}%` : `Ke: ${Number(company.wacc || 0).toFixed(2)}%`;
+            valWaccTgr.textContent = `Excess Return · ${pbPart} · ${kePart}`;
+        }
+        if (valEquity) valEquity.textContent = `${symbol}${Number(company.equity_value || 0).toLocaleString()} ${unit}`;
+        if (valNetDebt) {
+            const spreadPart = spreadBps != null
+                ? `ROE-Ke Spread: ${Number(spreadBps) >= 0 ? '+' : ''}${Math.round(Number(spreadBps))} bps`
+                : 'Excess Return Equity Valuation';
+            const roePart = roePct != null ? ` (ROE: ${Number(roePct).toFixed(1)}%)` : '';
+            valNetDebt.textContent = `${spreadPart}${roePart} · Book Value + PV Excess Returns`;
+        }
+    } else {
+        if (valEv) valEv.textContent = `${symbol}${Number(company.enterprise_value || 0).toLocaleString()} ${unit}`;
+        if (valWaccTgr) valWaccTgr.textContent = `WACC: ${Number(company.wacc || 0).toFixed(2)}% · ${monteCarlo.iterations || 0} Monte Carlo iterations`;
+        if (valEquity) valEquity.textContent = `${symbol}${Number(company.equity_value || 0).toLocaleString()} ${unit}`;
+        if (valNetDebt) valNetDebt.textContent = 'Enterprise-to-equity bridge included';
+    }
+
     if (valAuditRes) valAuditRes.textContent = audit.is_valid ? 'PASS' : 'REVIEW';
     if (valAuditStat) valAuditStat.textContent = `Audit max discrepancy: ${Number(audit.max_discrepancy || 0).toExponential(2)}`;
     if (valMcUnder) valMcUnder.textContent = `Monte Carlo probability undervalued: ${Number(monteCarlo.prob_undervalued || 0).toFixed(1)}%`;
-    if (resBadge) resBadge.textContent = audit.is_valid ? 'Accounting checks passed' : 'Accounting checks require review';
+    if (resBadge) {
+        const auditStatusText = audit.is_valid ? 'Accounting checks passed' : 'Accounting checks require review';
+        resBadge.textContent = isBankFi ? `Excess Return (Residual Income) · ${auditStatusText}` : auditStatusText;
+    }
     if (trustBadge) {
         trustBadge.classList.toggle('review', !audit.is_valid);
         const iconSpan = trustBadge.querySelector('span');
@@ -525,7 +576,7 @@ export function renderLiveDashboard(data) {
 export function updateScrolltideDeck(preview, labelPrefix = 'Daily Benchmark') {
     const deck = document.getElementById('scrolltide-deck');
     if (!deck || !preview) return;
-    const sym = preview.currency === 'INR' ? '₹' : (preview.currency === 'USD' ? '$' : `${preview.currency || '$'} `);
+    const sym = getCurrencySymbol(preview.currency);
     const titleEl = document.getElementById('scrolltide-deck-title');
     if (titleEl && preview.ticker) {
         titleEl.innerHTML = `<span class="pulse-dot" style="background:#10b981;"></span> 3-Tier Stochastic Preview · ${labelPrefix}: ${escapeHtml(preview.ticker)}`;
@@ -1112,7 +1163,9 @@ export async function simulateAlphaFix() {
             })
         });
 
-        const curr = data.company.currency === 'INR' ? '₹' : '$';
+        const currCode = String(data.company.currency || 'USD').toUpperCase();
+        const curr = getCurrencySymbol(currCode);
+        const unit = getCurrencyUnit(currCode, 'M', data.company.unit || simData.unit);
         const baseP = Number(simData.baseline.implied_share_price);
         const simP = Number(simData.simulated.implied_share_price);
         const deltaP = Number(simData.deltas.delta_implied_share_price);
@@ -1126,8 +1179,8 @@ export async function simulateAlphaFix() {
             `• Baseline Share Price: ${curr}${baseP.toFixed(2)}\n` +
             `• Simulated Share Price: ${curr}${simP.toFixed(2)} (+${alphaPct}% Alpha)\n` +
             `• Value Unlock per Share: +${curr}${deltaP.toFixed(2)}\n` +
-            `• Enterprise Value Unlock: +${curr}${deltaEV.toLocaleString()} ${data.company.currency === 'INR' ? 'Cr' : 'M'}\n` +
-            `• 5-Year Cumulative FCFF Delta: +${curr}${deltaFCFF.toLocaleString()} ${data.company.currency === 'INR' ? 'Cr' : 'M'}\n\n` +
+            `• Enterprise Value Unlock: +${curr}${deltaEV.toLocaleString()} ${unit}\n` +
+            `• 5-Year Cumulative FCFF Delta: +${curr}${deltaFCFF.toLocaleString()} ${unit}\n\n` +
             `Accounting Invariants: All 6 Gates PASSED (Max Err: 0.000000e+00)\n` +
             `Operational Levers Applied: DSO -> 35d, DIO -> 25d, EBITDA Margin -> +250 bps.`
         );

@@ -359,13 +359,18 @@ class ExecutivePackCompiler:
         ebit = inc.get("ebit", {})
         pat = inc.get("pat", {})
 
-        # Working Capital items
+        # Working Capital & Balance Sheet items
         rec = bs.get("receivables", {})
         inv = bs.get("inventory", {})
         pay = bs.get("payables", {})
         cash = bs.get("cash", {})
         debt = bs.get("debt", {})
-        eq = bs.get("retained_earnings", {})
+        sc = bs.get("share_capital", {})
+        re = bs.get("retained_earnings", {})
+        tot_eq = bs.get("total_equity", {})
+        tot_assets = bs.get("total_assets", {})
+        nfa = bs.get("net_fixed_assets", {})
+        other_ast = bs.get("other_assets", {})
 
         # CFO / Capex
         cfo = cf.get("cfo", {})
@@ -375,6 +380,13 @@ class ExecutivePackCompiler:
             if not isinstance(d, dict):
                 return {}
             return {k: (float(v) if v is not None else 0.0) for k, v in d.items()}
+
+        sc_map = _clean_map(sc)
+        re_map = _clean_map(re)
+        tot_eq_map = _clean_map(tot_eq)
+        if not tot_eq_map and (sc_map or re_map):
+            for p in set(sc_map.keys()) | set(re_map.keys()):
+                tot_eq_map[p] = sc_map.get(p, 0.0) + re_map.get(p, 0.0)
 
         return {
             "hist_periods": hist_periods,
@@ -391,11 +403,73 @@ class ExecutivePackCompiler:
             "payables": _clean_map(pay),
             "cash": _clean_map(cash),
             "debt": _clean_map(debt),
-            "equity": _clean_map(eq),
+            "share_capital": sc_map,
+            "retained_earnings": re_map,
+            "total_equity": tot_eq_map,
+            "equity": tot_eq_map if tot_eq_map else re_map,
+            "total_assets": _clean_map(tot_assets),
+            "net_fixed_assets": _clean_map(nfa),
+            "other_assets": _clean_map(other_ast),
             "cfo": _clean_map(cfo),
             "capex": _clean_map(capex),
             "model_output": mo,
         }
+
+    def _resolve_sensitivity_grid(
+        self, base: dict, dcf_base: dict
+    ) -> Tuple[Optional[list], List[float], List[float], bool]:
+        """Resolve sensitivity matrix, WACC row values, TGR column values, and per-share vs equity flag."""
+        dcf_dict = base.get("dcf", {}) or {}
+        sens_obj = base.get("sensitivity") or dcf_dict.get("sensitivity")
+
+        sens_matrix = dcf_dict.get("sensitivity_matrix") or base.get("sensitivity_wacc_tgr")
+        if sens_matrix is None and sens_obj is not None:
+            sens_matrix = sens_obj.get("matrix") if isinstance(sens_obj, dict) else getattr(sens_obj, "matrix", None)
+
+        row_vals = dcf_dict.get("sensitivity_row_values")
+        if not row_vals and sens_obj is not None:
+            row_vals = sens_obj.get("row_values") if isinstance(sens_obj, dict) else getattr(sens_obj, "row_values", None)
+        if row_vals:
+            wacc_vals = [float(w) for w in row_vals]
+        else:
+            center_wacc = float(dcf_dict.get("wacc", base.get("wacc", 0.1024)) or 0.1024)
+            wacc_vals = [center_wacc - 0.02 + i * 0.01 for i in range(5)]
+
+        col_vals = dcf_dict.get("sensitivity_col_values")
+        if not col_vals and sens_obj is not None:
+            col_vals = sens_obj.get("col_values") if isinstance(sens_obj, dict) else getattr(sens_obj, "col_values", None)
+        if col_vals:
+            tgr_vals = [float(g) for g in col_vals]
+        else:
+            drivers = base.get("drivers")
+            default_tgr = getattr(drivers, "terminal_growth_rate", 0.025) if drivers else 0.025
+            center_growth = float(dcf_dict.get("terminal_growth_rate", default_tgr) or 0.025)
+            tgr_vals = [center_growth - 0.010 + i * 0.005 for i in range(5)]
+
+        sens_title = dcf_dict.get("sensitivity_title")
+        if not sens_title and sens_obj is not None:
+            sens_title = sens_obj.get("title") if isinstance(sens_obj, dict) else getattr(sens_obj, "title", None)
+
+        is_per_share = False
+        if sens_title:
+            t_low = str(sens_title).lower()
+            if "per share" in t_low or "share price" in t_low:
+                is_per_share = True
+            elif "equity value" in t_low:
+                is_per_share = False
+        elif sens_matrix and len(sens_matrix) > 0:
+            mid_r = len(sens_matrix) // 2
+            mid_c = len(sens_matrix[mid_r]) // 2 if sens_matrix[mid_r] else 0
+            center_val = sens_matrix[mid_r][mid_c] if sens_matrix[mid_r] else None
+            pps = float(dcf_base.get("price_per_share", 0.0) or 0.0)
+            eqv = float(dcf_base.get("equity_value", 0.0) or 0.0)
+            if center_val is not None and pps > 0 and eqv > 0:
+                c_f = float(center_val)
+                err_pps = abs(c_f - pps) / max(abs(pps), 1e-9)
+                err_eqv = abs(c_f - eqv) / max(abs(eqv), 1e-9)
+                is_per_share = err_pps <= err_eqv
+
+        return sens_matrix, wacc_vals, tgr_vals, is_per_share
 
     # ── Deliverable 2: 2-Page Institutional PDF Tear-Sheet ───────────────────
 
@@ -598,13 +672,24 @@ class ExecutivePackCompiler:
             nm = ni_val / r if r else 0.0
             row_net_m.append(_fmt_pct(nm, 1))
 
-            # ROE proxy
-            assets = fin["model_output"].bs_total_assets[i - len(fin["hist_periods"])] if (fin["model_output"] and i >= len(fin["hist_periods"])) else 0.0
-            if assets and assets > 0:
-                roe = eb_val / assets
-                row_roe.append(_fmt_pct(roe, 1))
+            # ROE = Net Income / Equity, with ROCE = EBIT * (1 - t) / Invested Capital fallback
+            eq_val = float(fin["total_equity"].get(p, 0.0) or 0.0)
+            if not eq_val:
+                eq_val = float(fin["share_capital"].get(p, 0.0) or 0.0) + float(fin["retained_earnings"].get(p, 0.0) or 0.0)
+            if eq_val > 0:
+                row_roe.append(_fmt_pct(ni_val / eq_val, 1))
             else:
-                row_roe.append(_fmt_pct(em * 0.7, 1))
+                ebit_val = float(fin["ebit"].get(p, 0.0) or 0.0)
+                drivers = base.get("drivers")
+                tax_rate = float(getattr(drivers, "effective_tax_rate", 0.25) if drivers else 0.25)
+                debt_val = float(fin["debt"].get(p, 0.0) or 0.0)
+                cash_val = float(fin["cash"].get(p, 0.0) or 0.0)
+                invested_cap = eq_val + debt_val - cash_val
+                if invested_cap > 0:
+                    roce = (ebit_val * (1.0 - tax_rate)) / invested_cap
+                    row_roe.append(_fmt_pct(roce, 1))
+                else:
+                    row_roe.append("—")
 
         kpi_data = [kpi_header, row_rev, row_growth, row_gm, row_ebitda_m, row_net_m, row_roe]
 
@@ -653,225 +738,235 @@ class ExecutivePackCompiler:
         story.append(Spacer(1, 3))
 
         chart_path = self._generate_trajectory_chart(fin, periods, metadata)
-        if os.path.exists(chart_path):
-            story.append(RLImage(chart_path, width=540, height=165))
-            story.append(Spacer(1, 4))
+        try:
+            if os.path.exists(chart_path):
+                story.append(RLImage(chart_path, width=540, height=165))
+                story.append(Spacer(1, 4))
 
-        # ── PAGE BREAK TO PAGE 2 ────────────────────────────────────────────
-        story.append(PageBreak())
+            # ── PAGE BREAK TO PAGE 2 ────────────────────────────────────────────
+            story.append(PageBreak())
 
-        # ── PAGE 2: Header ──────────────────────────────────────────────────
-        p2_header = Paragraph(
-            f"<b><font size='12' color='#0F172A'>{_xml_escape(str(company_name))} — Valuation &amp; Risk Sensitivity</font></b><br/>"
-            f"<font size='8' color='#64748B'>Comprehensive DCF Analysis, Scenario Dispersion &amp; Efficiency Drivers</font>",
-            title_style,
-        )
-        story.append(p2_header)
-        story.append(Spacer(1, 6))
-
-        # ── DCF Football Field Summary Table ────────────────────────────────
-        story.append(Paragraph("<b>DCF VALUATION FOOTBALL FIELD & SCENARIO ANALYSIS</b>", section_style))
-        story.append(Spacer(1, 3))
-
-        ff_headers = ["Valuation Metric", "Bear Scenario", "Base Case (Consensus)", "Bull Scenario"]
-        ff_rows = [
-            ff_headers,
-            [
-                "Enterprise Value (EV)",
-                _fmt_currency(dcf_bear.get("enterprise_value", 0.0), 1),
-                _fmt_currency(dcf_base.get("enterprise_value", 0.0), 1),
-                _fmt_currency(dcf_bull.get("enterprise_value", 0.0), 1),
-            ],
-            [
-                "Less: Net Debt",
-                _fmt_currency(dcf_bear.get("net_debt", 0.0), 1),
-                _fmt_currency(dcf_base.get("net_debt", 0.0), 1),
-                _fmt_currency(dcf_bull.get("net_debt", 0.0), 1),
-            ],
-            [
-                "Implied Equity Value",
-                _fmt_currency(dcf_bear.get("equity_value", 0.0), 1),
-                _fmt_currency(dcf_base.get("equity_value", 0.0), 1),
-                _fmt_currency(dcf_bull.get("equity_value", 0.0), 1),
-            ],
-            [
-                "Shares Outstanding (M)",
-                _fmt_currency(dcf_bear.get("shares", 10.0), 1),
-                _fmt_currency(dcf_base.get("shares", 10.0), 1),
-                _fmt_currency(dcf_bull.get("shares", 10.0), 1),
-            ],
-            [
-                "Target Price Per Share",
-                f"{currency} {_fmt_currency(dcf_bear.get('price_per_share', 0.0), 2)}",
-                f"{currency} {_fmt_currency(dcf_base.get('price_per_share', 0.0), 2)}",
-                f"{currency} {_fmt_currency(dcf_bull.get('price_per_share', 0.0), 2)}",
-            ],
-        ]
-
-        ff_table_content = []
-        for r_idx, row in enumerate(ff_rows):
-            row_cells = []
-            for c_idx, val in enumerate(row):
-                if r_idx == 0:
-                    style = cell_bold if c_idx == 0 else cell_bold_right
-                    txt = f"<font color='#FFFFFF'>{val}</font>"
-                elif r_idx == len(ff_rows) - 1:
-                    style = cell_bold if c_idx == 0 else cell_bold_right
-                    txt = f"<b>{val}</b>"
-                else:
-                    style = cell_bold if c_idx == 0 else cell_right
-                    txt = val
-                row_cells.append(Paragraph(txt, style))
-            ff_table_content.append(row_cells)
-
-        ff_tbl = Table(ff_table_content, colWidths=[180, 120, 120, 120])
-        ff_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), RL_CARD_BG),
-            ("BACKGROUND", (2, 1), (2, -1), RL_HIGHLIGHT_BLUE),  # Highlight Base Case
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("GRID", (0, 0), (-1, -1), 0.5, RL_BORDER),
-        ]))
-        story.append(ff_tbl)
-        story.append(Spacer(1, 8))
-
-        # ── 5x5 WACC vs. Terminal Growth Rate Sensitivity Matrix ────────────
-        story.append(Paragraph("<b>5x5 SENSITIVITY MATRIX: EQUITY VALUE (WACC vs. TERMINAL GROWTH RATE)</b>", section_style))
-        story.append(Spacer(1, 3))
-
-        sens_matrix = base.get("dcf", {}).get("sensitivity_matrix") or base.get("sensitivity_wacc_tgr")
-        base_wacc = float(base.get("wacc", 0.1024))
-        wacc_vals = [base_wacc - 0.02 + i * 0.01 for i in range(5)]
-        wacc_labels = [f"{w:.1%}" for w in wacc_vals]
-        tgr_vals = [0.015, 0.020, 0.025, 0.030, 0.035]
-        tgr_labels = [f"{g:.1%}" for g in tgr_vals]
-
-        sens_headers = ["WACC \\ TGR"] + tgr_labels
-        sens_rows = [sens_headers]
-
-        for i, w_lbl in enumerate(wacc_labels):
-            r_vals = [w_lbl]
-            for j in range(5):
-                val = sens_matrix[i][j] if (sens_matrix and i < len(sens_matrix) and j < len(sens_matrix[i])) else 0.0
-                if (val is None or abs(float(val)) < 1e-9) and wacc_vals[i] <= tgr_vals[j] + 1e-4:
-                    r_vals.append("N/A")
-                else:
-                    r_vals.append(_fmt_currency(val, 1))
-            sens_rows.append(r_vals)
-
-        sens_table_content = []
-        for r_idx, row in enumerate(sens_rows):
-            row_cells = []
-            for c_idx, val in enumerate(row):
-                if r_idx == 0:
-                    style = cell_bold if c_idx == 0 else cell_bold_right
-                    txt = f"<font color='#FFFFFF'>{val}</font>"
-                else:
-                    style = cell_bold if c_idx == 0 else cell_right
-                    txt = val
-                row_cells.append(Paragraph(txt, style))
-            sens_table_content.append(row_cells)
-
-        sens_tbl = Table(sens_table_content, colWidths=[90, 90, 90, 90, 90, 90])
-        sens_style_cmds = [
-            ("BACKGROUND", (0, 0), (-1, 0), RL_CARD_BG),
-            ("BACKGROUND", (3, 3), (3, 3), RL_LIGHT_GREEN),  # Highlight Base/Base cell
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-            ("LEFTPADDING", (0, 0), (-1, -1), 4),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-            ("GRID", (0, 0), (-1, -1), 0.5, RL_BORDER),
-        ]
-        for r_i in range(1, len(sens_rows)):
-            if r_i % 2 == 0 and r_i != 3:
-                sens_style_cmds.append(("BACKGROUND", (0, r_i), (-1, r_i), RL_BG_ALT))
-        sens_tbl.setStyle(TableStyle(sens_style_cmds))
-        story.append(sens_tbl)
-        story.append(Spacer(1, 8))
-
-        # ── Working Capital OR SaaS Unit Economics ──────────────────────────
-        if is_startup:
-            story.append(Paragraph("<b>SAAS UNIT ECONOMICS & RUNWAY HORIZON</b>", section_style))
-            story.append(Spacer(1, 3))
-            saas_tbl = self._build_saas_pdf_table(base, normalized_financials, cell_bold, cell_right, cell_style)
-            story.append(saas_tbl)
-        else:
-            story.append(Paragraph("<b>WORKING CAPITAL EFFICIENCY & CASH CONVERSION CYCLE</b>", section_style))
-            story.append(Spacer(1, 3))
-            wc_tbl = self._build_working_capital_pdf_table(fin, periods, cell_bold, cell_bold_right, cell_right)
-            story.append(wc_tbl)
-
-        story.append(Spacer(1, 8))
-
-        # ── Quant Reviewer Agent & IC Guardrails ────────────────────────────
-        q_rev = quant_review or review_quant_anomalies(engine_output, metadata)
-        q_status = str(q_rev.get("status", "clean")).upper()
-        q_anomalies = q_rev.get("anomalies", [])
-        story.append(Paragraph(f"<b>QUANT REVIEWER AGENT &amp; IC GUARDRAILS ({q_status})</b>", section_style))
-        story.append(Spacer(1, 3))
-        if not q_anomalies:
-            story.append(
-                Paragraph(
-                    f"<font size='7.5' color='#047857'>✔ {_xml_escape(str(q_rev.get('summary', 'All quantitative diagnostics within institutional guardrails.')))}</font>",
-                    cell_style,
-                )
+            # ── PAGE 2: Header ──────────────────────────────────────────────────
+            p2_header = Paragraph(
+                f"<b><font size='12' color='#0F172A'>{_xml_escape(str(company_name))} — Valuation &amp; Risk Sensitivity</font></b><br/>"
+                f"<font size='8' color='#64748B'>Comprehensive DCF Analysis, Scenario Dispersion &amp; Efficiency Drivers</font>",
+                title_style,
             )
-        else:
-            qr_rows = [[
-                Paragraph("<font color='#FFFFFF'>Severity</font>", cell_bold),
-                Paragraph("<font color='#FFFFFF'>Diagnostic</font>", cell_bold),
-                Paragraph("<font color='#FFFFFF'>Metric &amp; Recommendation</font>", cell_bold),
-            ]]
-            for item in q_anomalies[:3]:
-                qr_rows.append([
-                    Paragraph(f"<b>{_xml_escape(str(item.get('severity', 'MEDIUM')))}</b>", cell_bold),
-                    Paragraph(_xml_escape(str(item.get("title", ""))), cell_style),
-                    Paragraph(f"<b>{_xml_escape(str(item.get('metric', '')))}</b> — {_xml_escape(str(item.get('recommendation', '')))}", cell_style),
-                ])
-            qr_tbl = Table(qr_rows, colWidths=[65, 145, 330])
-            qr_tbl.setStyle(TableStyle([
+            story.append(p2_header)
+            story.append(Spacer(1, 6))
+
+            # ── DCF Football Field Summary Table ────────────────────────────────
+            story.append(Paragraph("<b>DCF VALUATION FOOTBALL FIELD & SCENARIO ANALYSIS</b>", section_style))
+            story.append(Spacer(1, 3))
+
+            shares_unit = _xml_escape(str(metadata.get("shares_unit", "M")))
+            ff_headers = ["Valuation Metric", "Bear Scenario", "Base Case (Consensus)", "Bull Scenario"]
+            ff_rows = [
+                ff_headers,
+                [
+                    "Enterprise Value (EV)",
+                    _fmt_currency(dcf_bear.get("enterprise_value", 0.0), 1),
+                    _fmt_currency(dcf_base.get("enterprise_value", 0.0), 1),
+                    _fmt_currency(dcf_bull.get("enterprise_value", 0.0), 1),
+                ],
+                [
+                    "Less: Net Debt",
+                    _fmt_currency(dcf_bear.get("net_debt", 0.0), 1),
+                    _fmt_currency(dcf_base.get("net_debt", 0.0), 1),
+                    _fmt_currency(dcf_bull.get("net_debt", 0.0), 1),
+                ],
+                [
+                    "Implied Equity Value",
+                    _fmt_currency(dcf_bear.get("equity_value", 0.0), 1),
+                    _fmt_currency(dcf_base.get("equity_value", 0.0), 1),
+                    _fmt_currency(dcf_bull.get("equity_value", 0.0), 1),
+                ],
+                [
+                    f"Shares Outstanding ({shares_unit})",
+                    _fmt_currency(dcf_bear.get("shares", 10.0), 1),
+                    _fmt_currency(dcf_base.get("shares", 10.0), 1),
+                    _fmt_currency(dcf_bull.get("shares", 10.0), 1),
+                ],
+                [
+                    "Target Price Per Share",
+                    f"{currency} {_fmt_currency(dcf_bear.get('price_per_share', 0.0), 2)}",
+                    f"{currency} {_fmt_currency(dcf_base.get('price_per_share', 0.0), 2)}",
+                    f"{currency} {_fmt_currency(dcf_bull.get('price_per_share', 0.0), 2)}",
+                ],
+            ]
+
+            ff_table_content = []
+            for r_idx, row in enumerate(ff_rows):
+                row_cells = []
+                for c_idx, val in enumerate(row):
+                    if r_idx == 0:
+                        style = cell_bold if c_idx == 0 else cell_bold_right
+                        txt = f"<font color='#FFFFFF'>{val}</font>"
+                    elif r_idx == len(ff_rows) - 1:
+                        style = cell_bold if c_idx == 0 else cell_bold_right
+                        txt = f"<b>{val}</b>"
+                    else:
+                        style = cell_bold if c_idx == 0 else cell_right
+                        txt = val
+                    row_cells.append(Paragraph(txt, style))
+                ff_table_content.append(row_cells)
+
+            ff_tbl = Table(ff_table_content, colWidths=[180, 120, 120, 120])
+            ff_tbl.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), RL_CARD_BG),
+                ("BACKGROUND", (2, 1), (2, -1), RL_HIGHLIGHT_BLUE),  # Highlight Base Case
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("GRID", (0, 0), (-1, -1), 0.5, RL_BORDER),
+            ]))
+            story.append(ff_tbl)
+            story.append(Spacer(1, 8))
+
+            # ── 5x5 WACC vs. Terminal Growth Rate Sensitivity Matrix ────────────
+            sens_matrix, wacc_vals, tgr_vals, is_per_share = self._resolve_sensitivity_grid(base, dcf_base)
+            sens_metric_title = "VALUE PER SHARE" if is_per_share else "EQUITY VALUE"
+            sens_decimals = 2 if is_per_share else 1
+            story.append(Paragraph(f"<b>5x5 SENSITIVITY MATRIX: {sens_metric_title} (WACC vs. TERMINAL GROWTH RATE)</b>", section_style))
+            story.append(Spacer(1, 3))
+
+            wacc_labels = [f"{w:.1%}" for w in wacc_vals]
+            tgr_labels = [f"{g:.1%}" for g in tgr_vals]
+
+            sens_headers = ["WACC \\ TGR"] + tgr_labels
+            sens_rows = [sens_headers]
+
+            for i, w_lbl in enumerate(wacc_labels):
+                r_vals = [w_lbl]
+                for j in range(len(tgr_vals)):
+                    val = sens_matrix[i][j] if (sens_matrix and i < len(sens_matrix) and j < len(sens_matrix[i])) else 0.0
+                    if (val is None or abs(float(val)) < 1e-9) and wacc_vals[i] <= tgr_vals[j] + 1e-4:
+                        r_vals.append("N/A")
+                    else:
+                        r_vals.append(_fmt_currency(val, sens_decimals))
+                sens_rows.append(r_vals)
+
+            sens_table_content = []
+            for r_idx, row in enumerate(sens_rows):
+                row_cells = []
+                for c_idx, val in enumerate(row):
+                    if r_idx == 0:
+                        style = cell_bold if c_idx == 0 else cell_bold_right
+                        txt = f"<font color='#FFFFFF'>{val}</font>"
+                    else:
+                        style = cell_bold if c_idx == 0 else cell_right
+                        txt = val
+                    row_cells.append(Paragraph(txt, style))
+                sens_table_content.append(row_cells)
+
+            sens_col_w = 540 / max(1, 1 + len(tgr_vals))
+            sens_tbl = Table(sens_table_content, colWidths=[sens_col_w] * (1 + len(tgr_vals)))
+            center_r = 1 + len(wacc_vals) // 2
+            center_c = 1 + len(tgr_vals) // 2
+            sens_style_cmds = [
+                ("BACKGROUND", (0, 0), (-1, 0), RL_CARD_BG),
+                ("BACKGROUND", (center_c, center_r), (center_c, center_r), RL_LIGHT_GREEN),  # Highlight Base/Base cell
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 3),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
                 ("LEFTPADDING", (0, 0), (-1, -1), 4),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 4),
                 ("GRID", (0, 0), (-1, -1), 0.5, RL_BORDER),
-            ]))
-            story.append(qr_tbl)
+            ]
+            for r_i in range(1, len(sens_rows)):
+                if r_i % 2 == 0 and r_i != center_r:
+                    sens_style_cmds.append(("BACKGROUND", (0, r_i), (-1, r_i), RL_BG_ALT))
+            sens_tbl.setStyle(TableStyle(sens_style_cmds))
+            story.append(sens_tbl)
+            story.append(Spacer(1, 8))
 
-        story.append(Spacer(1, 6))
+            # ── Working Capital OR SaaS Unit Economics ──────────────────────────
+            if is_startup:
+                story.append(Paragraph("<b>SAAS UNIT ECONOMICS & RUNWAY HORIZON</b>", section_style))
+                story.append(Spacer(1, 3))
+                saas_tbl = self._build_saas_pdf_table(base, normalized_financials, cell_bold, cell_right, cell_style)
+                story.append(saas_tbl)
+            else:
+                story.append(Paragraph("<b>WORKING CAPITAL EFFICIENCY & CASH CONVERSION CYCLE</b>", section_style))
+                story.append(Spacer(1, 3))
+                wc_tbl = self._build_working_capital_pdf_table(fin, periods, cell_bold, cell_bold_right, cell_right)
+                story.append(wc_tbl)
 
-        # Footer Note
-        job_id = metadata.get("job_id", "JOB-LIVE-VERIFIED")
-        merkle_root = metadata.get("merkle_root_sha256") or hashlib.sha256(f"{company_name}_verified".encode("utf-8")).hexdigest()
+            story.append(Spacer(1, 8))
 
-        inv_status_str = (
-            f"Verified (Max Err: {max_disc:.2e})"
-            if audit_passed
-            else f"Audit Warning (Max Err: {max_disc:.2e})"
-        )
-        footer_p = Paragraph(
-            f"<font size='6.5' color='#64748B'><b>Cryptographic Audit Root SHA-256:</b> {merkle_root[:24]}... &nbsp;|&nbsp; "
-            f"<b>Invariants:</b> {inv_status_str} &nbsp;|&nbsp; "
-            f"<b>Verify:</b> /api/v1/audit/verify/{_xml_escape(str(job_id))}</font>",
-            subtitle_style,
-        )
-        story.append(footer_p)
+            # ── Quant Reviewer Agent & IC Guardrails ────────────────────────────
+            q_rev = quant_review or review_quant_anomalies(engine_output, metadata)
+            q_status = str(q_rev.get("status", "clean")).upper()
+            q_anomalies = q_rev.get("anomalies", [])
+            story.append(Paragraph(f"<b>QUANT REVIEWER AGENT &amp; IC GUARDRAILS ({q_status})</b>", section_style))
+            story.append(Spacer(1, 3))
+            if not q_anomalies:
+                story.append(
+                    Paragraph(
+                        f"<font size='7.5' color='#047857'>✔ {_xml_escape(str(q_rev.get('summary', 'All quantitative diagnostics within institutional guardrails.')))}</font>",
+                        cell_style,
+                    )
+                )
+            else:
+                qr_rows = [[
+                    Paragraph("<font color='#FFFFFF'>Severity</font>", cell_bold),
+                    Paragraph("<font color='#FFFFFF'>Diagnostic</font>", cell_bold),
+                    Paragraph("<font color='#FFFFFF'>Metric &amp; Recommendation</font>", cell_bold),
+                ]]
+                for item in q_anomalies[:3]:
+                    qr_rows.append([
+                        Paragraph(f"<b>{_xml_escape(str(item.get('severity', 'MEDIUM')))}</b>", cell_bold),
+                        Paragraph(_xml_escape(str(item.get("title", ""))), cell_style),
+                        Paragraph(f"<b>{_xml_escape(str(item.get('metric', '')))}</b> — {_xml_escape(str(item.get('recommendation', '')))}", cell_style),
+                    ])
+                qr_tbl = Table(qr_rows, colWidths=[65, 145, 330])
+                qr_tbl.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), RL_CARD_BG),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                    ("GRID", (0, 0), (-1, -1), 0.5, RL_BORDER),
+                ]))
+                story.append(qr_tbl)
 
-        def _draw_footer(canvas, doc_obj):
-            canvas.saveState()
-            canvas.setFont("Helvetica-Bold", 6.5)
-            canvas.setFillColor(RL_GRAY_TEXT)
-            canvas.drawString(36, 12, f"Cryptographic Audit Root SHA-256: {merkle_root[:24]}... | {inv_status_str} | Verify: /api/v1/audit/verify/{job_id}")
-            canvas.drawRightString(612 - 36, 12, f"Page {doc_obj.page}")
-            canvas.restoreState()
+            story.append(Spacer(1, 6))
 
-        doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
+            # Footer Note
+            job_id = metadata.get("job_id", "JOB-LIVE-VERIFIED")
+            merkle_root = metadata.get("merkle_root_sha256") or hashlib.sha256(f"{company_name}_verified".encode("utf-8")).hexdigest()
+
+            inv_status_str = (
+                f"Verified (Max Err: {max_disc:.2e})"
+                if audit_passed
+                else f"Audit Warning (Max Err: {max_disc:.2e})"
+            )
+            footer_p = Paragraph(
+                f"<font size='6.5' color='#64748B'><b>Cryptographic Audit Root SHA-256:</b> {merkle_root[:24]}... &nbsp;|&nbsp; "
+                f"<b>Invariants:</b> {inv_status_str} &nbsp;|&nbsp; "
+                f"<b>Verify:</b> /api/v1/audit/verify/{_xml_escape(str(job_id))}</font>",
+                subtitle_style,
+            )
+            story.append(footer_p)
+
+            def _draw_footer(canvas, doc_obj):
+                canvas.saveState()
+                canvas.setFont("Helvetica-Bold", 6.5)
+                canvas.setFillColor(RL_GRAY_TEXT)
+                canvas.drawString(36, 12, f"Cryptographic Audit Root SHA-256: {merkle_root[:24]}... | {inv_status_str} | Verify: /api/v1/audit/verify/{job_id}")
+                canvas.drawRightString(612 - 36, 12, f"Page {doc_obj.page}")
+                canvas.restoreState()
+
+            doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
+        finally:
+            if chart_path and os.path.exists(chart_path):
+                try:
+                    os.unlink(chart_path)
+                except OSError:
+                    pass
 
     def _generate_trajectory_chart(self, fin: dict, periods: list, metadata: dict) -> str:
         """Generates a high-resolution PNG chart for PDF embed."""
@@ -1637,7 +1732,16 @@ class ExecutivePackCompiler:
                 dbt = float(mo.bs_debt[proj_i] or 0.0) if proj_i < len(mo.bs_debt) else 0.0
                 csh = float(mo.bs_cash[proj_i] or 0.0) if proj_i < len(mo.bs_cash) else 0.0
             else:
-                ast = float(fin["debt"].get(p, 0.0) or 0.0) + float(fin["equity"].get(p, 0.0) or 0.0)
+                if p in fin["total_assets"] and fin["total_assets"][p] is not None:
+                    ast = float(fin["total_assets"][p])
+                else:
+                    ast = (
+                        float(fin["cash"].get(p, 0.0) or 0.0)
+                        + float(fin["receivables"].get(p, 0.0) or 0.0)
+                        + float(fin["inventory"].get(p, 0.0) or 0.0)
+                        + float(fin["net_fixed_assets"].get(p, 0.0) or 0.0)
+                        + float(fin["other_assets"].get(p, 0.0) or 0.0)
+                    )
                 dbt = float(fin["debt"].get(p, 0.0) or 0.0)
                 csh = float(fin["cash"].get(p, 0.0) or 0.0)
 
@@ -1780,26 +1884,34 @@ class ExecutivePackCompiler:
         else:
             # 5x5 Sensitivity Table
             self._add_card(slide, 0.8, 1.8, 6.0, 4.8)
-            sens_matrix = base.get("dcf", {}).get("sensitivity_matrix") or base.get("sensitivity_wacc_tgr")
-            base_wacc = float(base.get("wacc", 0.1024))
-            wacc_vals = [base_wacc - 0.02 + i * 0.01 for i in range(5)]
+            sens_matrix, wacc_vals, tgr_vals, is_per_share = self._resolve_sensitivity_grid(base, dcf_base)
+            sens_metric_title = "Value Per Share" if is_per_share else "Equity Value"
+            sens_decimals = 2 if is_per_share else 1
+
+            st_box = slide.shapes.add_textbox(Inches(1.0), Inches(1.92), Inches(5.6), Inches(0.4))
+            p_st = st_box.text_frame.paragraphs[0]
+            p_st.text = f"5x5 Sensitivity: {sens_metric_title} (WACC vs. TGR)"
+            p_st.font.size = Pt(10.5)
+            p_st.font.bold = True
+            p_st.font.color.rgb = PPTX_TEXT_LIGHT
+
             wacc_labels = [f"{w:.1%}" for w in wacc_vals]
-            tgr_vals = [0.015, 0.020, 0.025, 0.030, 0.035]
             tgr_labels = [f"{g:.1%}" for g in tgr_vals]
 
             headers = ["WACC \\ TGR"] + tgr_labels
             rows = []
             for i, w_lbl in enumerate(wacc_labels):
                 r_vals = [w_lbl]
-                for j in range(5):
+                for j in range(len(tgr_vals)):
                     v = sens_matrix[i][j] if (sens_matrix and i < len(sens_matrix) and j < len(sens_matrix[i])) else 0.0
                     if (v is None or abs(float(v)) < 1e-9) and wacc_vals[i] <= tgr_vals[j] + 1e-4:
                         r_vals.append("N/A")
                     else:
-                        r_vals.append(_fmt_currency(v, 1))
+                        r_vals.append(_fmt_currency(v, sens_decimals))
                 rows.append(r_vals)
 
-            self._add_pptx_table(slide, 1.0, 2.4, 5.6, 4.0, headers, rows, [1.1, 0.9, 0.9, 0.9, 0.9, 0.9])
+            col_w = 4.5 / max(1, len(tgr_vals))
+            self._add_pptx_table(slide, 1.0, 2.4, 5.6, 4.0, headers, rows, [1.1] + [col_w] * len(tgr_vals))
 
         # Right: Football Field Table
         self._add_card(slide, 7.1, 1.8, 5.4, 4.8)

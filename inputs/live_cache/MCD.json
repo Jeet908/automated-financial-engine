@@ -7,7 +7,7 @@
   "exchange": "NYQ",
   "industry": "Restaurants",
   "shares_outstanding": 0.705784744,
-  "current_market_price": 284.64,
+  "current_market_price": 288.365,
   "beta": 0.399,
   "risk_free_rate": 0.044,
   "equity_risk_premium": 0.055,
@@ -179,7 +179,7 @@
     ]
   },
   "sector": "Consumer Cyclical",
-  "market_cap": 200.894578688,
+  "market_cap": 203.523620864,
   "data_source": "Yahoo Finance annual statements and current quote",
-  "_cached_epoch": 1796556767.6440556
+  "_cached_epoch": 1796656044.9703224
 }

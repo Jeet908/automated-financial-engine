@@ -66,20 +66,34 @@ _STARTUP_KEYWORDS = {
     "unit economics", "cohort",
 }
 
-# Currency symbols / patterns
+# Currency symbols / patterns (specific $-prefixed currencies before generic $)
 _CURRENCY_PATTERNS = {
     "INR": [r"₹", r"\binr\b", r"\brs\.?\b", r"\brupee"],
-    "USD": [r"\$", r"\busd\b", r"\bdollar"],
+    "SGD": [r"\bsgd\b", r"\bs\$", r"\bsingapore dollar"],
+    "HKD": [r"\bhkd\b", r"\bhk\$", r"\bhong kong dollar"],
+    "AUD": [r"\baud\b", r"\bau?\$", r"\baustralian dollar"],
+    "CAD": [r"\bcad\b", r"\bca?\$", r"\bcanadian dollar"],
+    "CHF": [r"\bchf\b", r"\bswiss franc"],
+    "CNY": [r"\bcny\b", r"\brmb\b", r"\byuan\b"],
+    "JPY": [r"¥", r"\bjpy\b", r"\byen\b"],
     "EUR": [r"€", r"\beur\b", r"\beuro"],
     "GBP": [r"£", r"\bgbp\b", r"\bpound"],
+    "USD": [r"\bus\$", r"\busd\b", r"\bus dollar", r"\$", r"\bdollar"],
+}
+
+_INDIA_EXCLUSIVE_KEYWORDS = {
+    "ind as", "schedule iii", "schedule-iii",
+    "sundry creditors", "sundry debtors",
+    "tally", "tallyprime", "zoho books",
+    "crore", "lakh", "indian gaap",
 }
 
 # Unit patterns → (unit name, multiplier vs base currency)
 _UNIT_PATTERNS = [
     (r"\bcrore", "Crores", 1e7),
     (r"\blakh",  "Lakhs",  1e5),
-    (r"\bbillion", "Billions", 1e9),
-    (r"\bmillion", "Millions", 1e6),
+    (r"\b(billion|bn|bio)\b", "Billions", 1e9),
+    (r"\b(million|mn|mio)\b", "Millions", 1e6),
     (r"\bthousand", "Thousands", 1e3),
 ]
 
@@ -113,6 +127,33 @@ def _flatten_text(df: pd.DataFrame) -> str:
 
 def _score_keywords(text: str, keywords: set) -> int:
     return sum(1 for kw in keywords if kw in text)
+
+
+def _detect_currency_from_text(text: str) -> str | None:
+    """Return the first matched ISO currency code from flattened text, or None."""
+    for curr, patterns in _CURRENCY_PATTERNS.items():
+        if any(re.search(p, text, re.IGNORECASE) for p in patterns):
+            return curr
+    return None
+
+
+def _has_non_indian_fiscal_or_unit_hints(text: str) -> bool:
+    """Check for non-Indian unit or calendar-year fiscal indicators."""
+    has_intl_unit = bool(re.search(r"\b(million|billion|mn|bn)\b", text, re.IGNORECASE))
+    has_indian_marker = bool(re.search(r"\b(crore|lakh|inr|rupee|rs\.?)\b|₹", text, re.IGNORECASE))
+    has_dec_fy = bool(re.search(r"\b(dec|december)\b", text, re.IGNORECASE))
+    return (has_intl_unit or has_dec_fy) and not has_indian_marker
+
+
+def _infer_non_indian_standard(currency: str | None, text: str) -> str:
+    """Infer US_GAAP or IFRS when non-Indian currency/fiscal signals are present."""
+    if currency in ("USD", "CAD"):
+        return "US_GAAP"
+    if currency in ("EUR", "GBP", "JPY", "CNY", "CHF", "SGD", "HKD", "AUD"):
+        return "IFRS"
+    if _has_non_indian_fiscal_or_unit_hints(text):
+        return "IFRS"
+    return "IND_AS"
 
 
 class StandardDetector:
@@ -149,22 +190,33 @@ class StandardDetector:
             return "US_GAAP"
         if "ind as" in text or "schedule iii" in text or "schedule-iii" in text:
             return "IND_AS"
-        if "ifrs" in text or "ias" in text:
+        if "ifrs" in text or re.search(r"\bias\b", text):
             return "IFRS"
         if "indian gaap" in text or "as 15" in text or "as 22" in text:
             return "INDIAN_GAAP"
 
+        currency = _detect_currency_from_text(text)
         best = max(scores, key=lambda k: scores[k])
         if scores[best] == 0:
-            # Default: assume Ind AS for Indian context
-            return "IND_AS"
+            return _infer_non_indian_standard(currency, text)
+
+        # Ind AS shares many line-item terms with IFRS; avoid misclassifying non-INR statements
+        if (
+            best == "IND_AS"
+            and currency not in (None, "INR")
+            and not any(kw in text for kw in _INDIA_EXCLUSIVE_KEYWORDS)
+        ):
+            if scores["US_GAAP"] > 0 or scores["IFRS"] > 0:
+                return "US_GAAP" if scores["US_GAAP"] >= scores["IFRS"] else "IFRS"
+            return _infer_non_indian_standard(currency, text)
+
         return best
 
     def detect_currency_unit(self, df: pd.DataFrame) -> Dict[str, Any]:
         """
         Returns:
             {
-                "currency":   "INR" | "USD" | "EUR" | "GBP",
+                "currency":   str,    # e.g. "INR" | "USD" | "EUR" | "GBP" | "JPY" | "CHF" | "SGD" | "HKD" | "AUD" | "CAD"
                 "unit":       "Thousands" | "Lakhs" | "Crores" | "Millions" | "Billions",
                 "multiplier": float   # number of base currency units per reported unit
             }
@@ -172,20 +224,29 @@ class StandardDetector:
         text = _flatten_text(df)
 
         # Detect currency
-        currency = "INR"  # default for Indian context
-        for curr, patterns in _CURRENCY_PATTERNS.items():
-            if any(re.search(p, text, re.IGNORECASE) for p in patterns):
-                currency = curr
-                break
+        currency = _detect_currency_from_text(text)
+        if currency is None:
+            if _score_keywords(text, _US_GAAP_KEYWORDS) >= 1:
+                currency = "USD"
+            else:
+                currency = "INR"  # default for Indian context
 
         # Detect unit
-        unit = "Crores"       # sensible Indian default
-        multiplier = 1e7
+        unit = None
+        multiplier = None
         for pattern, unit_name, mult in _UNIT_PATTERNS:
             if re.search(pattern, text, re.IGNORECASE):
                 unit = unit_name
                 multiplier = mult
                 break
+
+        if unit is None:
+            if currency != "INR" or _has_non_indian_fiscal_or_unit_hints(text):
+                unit = "Millions"
+                multiplier = 1e6
+            else:
+                unit = "Crores"
+                multiplier = 1e7
 
         return {"currency": currency, "unit": unit, "multiplier": multiplier}
 
@@ -193,7 +254,7 @@ class StandardDetector:
         """
         Returns:
             {
-                "fy_end_month": int,            # e.g. 3 for March (Indian FY)
+                "fy_end_month": int,            # e.g. 3 for March (Indian FY), 12 for Dec (US/IFRS)
                 "periodicity":  "Annual" | "Quarterly" | "Monthly",
                 "columns":      list[str]       # detected period column headers
             }
@@ -211,6 +272,7 @@ class StandardDetector:
 
         # Detect fiscal year end month from column headers like "FY24", "Mar-24", "Dec-23"
         fy_end_month = 3  # Indian default = March
+        explicit_month_found = False
 
         # Look for month names in columns
         for col in columns:
@@ -218,17 +280,33 @@ class StandardDetector:
             for month_str, month_num in _MONTH_MAP.items():
                 if month_str in col_lower:
                     fy_end_month = month_num
+                    explicit_month_found = True
                     break
 
         # US / calendar-year companies typically end in December
         if re.search(r"\bdec\b", col_text):
             fy_end_month = 12
+            explicit_month_found = True
         elif re.search(r"\bmar\b", col_text):
             fy_end_month = 3
+            explicit_month_found = True
         elif re.search(r"\bjun\b", col_text):
             fy_end_month = 6
+            explicit_month_found = True
         elif re.search(r"\bsep\b", col_text):
             fy_end_month = 9
+            explicit_month_found = True
+
+        # When headers have no explicit month (e.g. "FY2023", "2024"), infer from currency/standard
+        if not explicit_month_found:
+            text = _flatten_text(df)
+            currency = _detect_currency_from_text(text)
+            is_non_indian_std = (
+                _score_keywords(text, _US_GAAP_KEYWORDS) >= 1
+                or _score_keywords(text, _IFRS_KEYWORDS) >= 1
+            ) and not any(kw in text for kw in _INDIA_EXCLUSIVE_KEYWORDS)
+            if (currency is not None and currency != "INR") or is_non_indian_std or _has_non_indian_fiscal_or_unit_hints(text):
+                fy_end_month = 12
 
         # Period columns: columns that look like years or FY labels or calendar dates
         date_pattern = re.compile(

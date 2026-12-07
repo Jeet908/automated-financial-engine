@@ -3,6 +3,24 @@
  * High-DPI Financial Visualizers & Bento Proximity Radial Glow.
  */
 
+const CURR_SYMBOLS = {
+    INR: '₹', USD: '$', EUR: '€', GBP: '£', JPY: '¥', CNY: 'CN¥',
+    CHF: 'CHF ', HKD: 'HK$', SGD: 'S$', AUD: 'A$', CAD: 'C$',
+    KRW: '₩', TWD: 'NT$', DKK: 'kr ', SEK: 'kr ', NOK: 'kr ',
+    SAR: 'SAR ', AED: 'AED ', BRL: 'R$', MXN: 'MX$', ZAR: 'R ',
+};
+
+function getCurrencySymbol(currencyCode) {
+    const code = String(currencyCode || 'USD').trim().toUpperCase();
+    return CURR_SYMBOLS[code] || `${code} `;
+}
+
+function getCurrencyUnit(currencyCode, explicitUnit = null) {
+    if (explicitUnit) return explicitUnit;
+    const code = String(currencyCode || 'USD').trim().toUpperCase();
+    return code === 'INR' ? 'Cr' : 'B';
+}
+
 // ============================================================================
 // 1. INTERACTIVE 5x5 SENSITIVITY HEATMAP STATE & METHODS
 // ============================================================================
@@ -17,15 +35,15 @@ export const sensState = {
     baseCash: 269.5,
     shares: 50.0,
     marketPrice: 298.5,
-    currencySymbol: '₹',
-    currencyUnit: 'Cr'
+    currencySymbol: '$',
+    currencyUnit: 'B'
 };
 
 export function initSensitivityHeatmap(data) {
     const comp = (data && data.company) || {};
     const sens = (data && data.sensitivity) || {};
-    sensState.currencySymbol = comp.currency === 'INR' ? '₹' : (comp.currency === 'USD' ? '$' : (comp.currency || '$'));
-    sensState.currencyUnit = comp.currency === 'INR' ? 'Cr' : 'B';
+    sensState.currencySymbol = getCurrencySymbol(comp.currency);
+    sensState.currencyUnit = getCurrencyUnit(comp.currency, comp.unit);
     sensState.marketPrice = Number(comp.current_market_price || 298.5);
 
     if (sens.center_wacc) {
@@ -292,68 +310,27 @@ export function resetSensitivityDefaults() {
 // 2. MONTE CARLO BELL CURVE CANVAS (10,000 ITERATIONS + VaR 95% SHADED BAND)
 // ============================================================================
 export const mcState = {
-    iterations: 10000,
-    mean: 312.4,
-    median: 310.5,
-    stdDev: 34.2,
-    min: 210.0,
-    max: 440.0,
-    p5: 258.0,
-    p95: 372.0,
-    probUndervalued: 68.4,
-    marketPrice: 298.5,
+    available: false,
+    iterations: 0,
+    mean: 0,
+    median: 0,
+    stdDev: 0,
+    min: 0,
+    max: 0,
+    p5: 0,
+    p95: 0,
+    probUndervalued: 0,
+    marketPrice: 0,
     bins: [],
     counts: [],
-    currencySymbol: '₹'
+    currencySymbol: '$'
 };
 
 export function initMonteCarloCanvas(data) {
     const comp = (data && data.company) || {};
     const mc = (data && data.monte_carlo) || {};
-    mcState.currencySymbol = comp.currency === 'INR' ? '₹' : (comp.currency === 'USD' ? '$' : (comp.currency || '$'));
-    mcState.marketPrice = Number(comp.current_market_price || 298.5);
-
-    if (mc.iterations) mcState.iterations = mc.iterations;
-    if (mc.mean_price) mcState.mean = mc.mean_price;
-    else if (comp.fair_value_per_share) mcState.mean = Number(comp.fair_value_per_share);
-    if (mc.median_price) mcState.median = mc.median_price;
-    else mcState.median = mcState.mean;
-    if (mc.std_dev) mcState.stdDev = mc.std_dev;
-    else mcState.stdDev = Math.max(10, mcState.mean * 0.12);
-    if (mc.min_price) mcState.min = mc.min_price;
-    else mcState.min = Math.max(1, mcState.mean - 3.2 * mcState.stdDev);
-    if (mc.max_price) mcState.max = mc.max_price;
-    else mcState.max = mcState.mean + 3.2 * mcState.stdDev;
-    if (mc.pct_5) mcState.p5 = mc.pct_5;
-    else mcState.p5 = mcState.mean - 1.645 * mcState.stdDev;
-    if (mc.pct_95) mcState.p95 = mc.pct_95;
-    else mcState.p95 = mcState.mean + 1.645 * mcState.stdDev;
-    if (mc.prob_undervalued !== undefined) mcState.probUndervalued = mc.prob_undervalued;
-    else {
-        const z = (mcState.marketPrice - mcState.mean) / mcState.stdDev;
-        const probLess = 0.5 * (1 + approxErf(z / Math.SQRT2));
-        mcState.probUndervalued = roundNumber((1 - probLess) * 100, 1);
-    }
-
-    if (mc.histogram_bins && mc.histogram_counts && mc.histogram_bins.length) {
-        mcState.bins = mc.histogram_bins;
-        mcState.counts = mc.histogram_counts;
-    } else {
-        const numBins = 25;
-        const binW = (mcState.max - mcState.min) / numBins;
-        mcState.bins = [];
-        mcState.counts = [];
-        for (let b = 0; b <= numBins; b++) {
-            mcState.bins.push(mcState.min + b * binW);
-        }
-        const totalSamples = mcState.iterations;
-        for (let b = 0; b < numBins; b++) {
-            const mid = (mcState.bins[b] + mcState.bins[b + 1]) / 2;
-            const z = (mid - mcState.mean) / mcState.stdDev;
-            const density = Math.exp(-0.5 * z * z) / (mcState.stdDev * Math.sqrt(2 * Math.PI));
-            mcState.counts.push(Math.round(density * binW * totalSamples));
-        }
-    }
+    mcState.currencySymbol = getCurrencySymbol(comp.currency);
+    mcState.marketPrice = Number(comp.current_market_price || 0);
 
     const iterEl = document.getElementById('mc-stat-iter');
     const p5El = document.getElementById('mc-stat-p5');
@@ -364,12 +341,44 @@ export function initMonteCarloCanvas(data) {
     const varEl = document.getElementById('mc-var-95-display');
     const probEl = document.getElementById('mc-prob-undervalued');
 
+    const hasHistogram = Array.isArray(mc.histogram_bins) && mc.histogram_bins.length > 0 &&
+        Array.isArray(mc.histogram_counts) && mc.histogram_counts.length > 0;
+
+    if (!hasHistogram) {
+        mcState.available = false;
+        mcState.bins = [];
+        mcState.counts = [];
+        if (iterEl) iterEl.textContent = '--';
+        if (p5El) p5El.textContent = '--';
+        if (medEl) medEl.textContent = '--';
+        if (p95El) p95El.textContent = '--';
+        if (stdEl) stdEl.textContent = '--';
+        if (mktEl) mktEl.textContent = mcState.marketPrice > 0 ? `${mcState.currencySymbol}${mcState.marketPrice.toFixed(2)}` : '--';
+        if (varEl) varEl.textContent = '--';
+        if (probEl) probEl.textContent = '--';
+        renderMonteCarloCanvas();
+        return;
+    }
+
+    mcState.available = true;
+    mcState.bins = mc.histogram_bins;
+    mcState.counts = mc.histogram_counts;
+    mcState.iterations = Number(mc.iterations || mc.histogram_counts.reduce((a, b) => a + Number(b || 0), 0));
+    mcState.mean = Number(mc.mean_price ?? comp.fair_value_per_share ?? 0);
+    mcState.median = Number(mc.median_price ?? mcState.mean);
+    mcState.stdDev = Number(mc.std_dev || 0);
+    mcState.min = Number(mc.min_price ?? mcState.bins[0]);
+    mcState.max = Number(mc.max_price ?? mcState.bins[mcState.bins.length - 1]);
+    mcState.p5 = Number(mc.pct_5 ?? mcState.min);
+    mcState.p95 = Number(mc.pct_95 ?? mcState.max);
+    mcState.probUndervalued = Number(mc.prob_undervalued || 0);
+
     if (iterEl) iterEl.textContent = mcState.iterations.toLocaleString();
     if (p5El) p5El.textContent = `${mcState.currencySymbol}${mcState.p5.toFixed(2)}`;
     if (medEl) medEl.textContent = `${mcState.currencySymbol}${mcState.median.toFixed(2)}`;
     if (p95El) p95El.textContent = `${mcState.currencySymbol}${mcState.p95.toFixed(2)}`;
     if (stdEl) stdEl.textContent = `${mcState.currencySymbol}${mcState.stdDev.toFixed(2)}`;
-    if (mktEl) mktEl.textContent = `${mcState.currencySymbol}${mcState.marketPrice.toFixed(2)}`;
+    if (mktEl) mktEl.textContent = mcState.marketPrice > 0 ? `${mcState.currencySymbol}${mcState.marketPrice.toFixed(2)}` : '--';
     if (varEl) varEl.textContent = `${mcState.currencySymbol}${mcState.p5.toFixed(2)}`;
     if (probEl) probEl.textContent = `${mcState.probUndervalued.toFixed(1)}%`;
 
@@ -417,6 +426,15 @@ export function renderMonteCarloCanvas() {
     const plotH = h - padT - padB;
 
     ctx.clearRect(0, 0, w, h);
+
+    if (!mcState.available || !mcState.bins.length || !mcState.counts.length) {
+        ctx.fillStyle = '#a1a1aa';
+        ctx.font = '500 13px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Simulation data unavailable', w / 2, h / 2);
+        return;
+    }
 
     const xMin = mcState.min;
     const xMax = mcState.max;
@@ -594,6 +612,11 @@ function setupMonteCarloScrubber() {
     if (!container || !canvas || !crosshair || !tooltip) return;
 
     container.addEventListener('mousemove', function(e) {
+        if (!mcState.available || !mcState.bins.length || mcState.max <= mcState.min) {
+            crosshair.style.display = 'none';
+            tooltip.style.display = 'none';
+            return;
+        }
         const rect = container.getBoundingClientRect();
         const mouseX = e.clientX - rect.left;
         const padL = 50;
@@ -645,73 +668,60 @@ function setupMonteCarloScrubber() {
 // 3. DUPONT 5-WAY ROE WATERFALL CHART
 // ============================================================================
 export const dupontState = {
-    years: ["FY23A", "FY24A", "FY25A", "FY26E", "FY27E", "FY28E", "FY29E", "FY30E"],
-    activeYearIndex: 2,
+    years: [],
+    activeYearIndex: 0,
     periods: [],
-    currencySymbol: '₹',
-    currencyUnit: 'Cr'
+    currencySymbol: '$',
+    currencyUnit: 'B'
 };
+
+function renderDuPontEmptyState() {
+    const badge = document.getElementById('dupont-invariant-badge');
+    if (badge) {
+        badge.innerHTML = '<span class="pulse-dot"></span> DuPont Decomposition Pending';
+        badge.style.color = 'var(--text-dim)';
+    }
+
+    const eqDefaults = {
+        'eq-op-margin': 'Op Margin: --',
+        'eq-asset-turnover': 'Asset Turn: --',
+        'eq-leverage': 'Leverage: --',
+        'eq-interest': 'Interest: --',
+        'eq-tax': 'Tax: --',
+        'eq-roe': 'ROE: --',
+    };
+    Object.entries(eqDefaults).forEach(([id, txt]) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = txt;
+    });
+
+    const container = document.getElementById('dupont-chart-container');
+    if (container) {
+        container.innerHTML = `
+            <div style="display:flex; align-items:center; justify-content:center; height:220px; color:var(--text-dim); font-size:13px; font-family:'JetBrains Mono', monospace; text-align:center; padding:1rem;">
+                DuPont 5-way ROE decomposition unavailable for this valuation.
+            </div>
+        `;
+    }
+
+    const grid = document.getElementById('dupont-factors-grid');
+    if (grid) grid.innerHTML = '';
+}
 
 export function initDuPontWaterfall(data) {
     const comp = (data && data.company) || {};
     const dp = (data && data.dupont_roe) || {};
-    dupontState.currencySymbol = comp.currency === 'INR' ? '₹' : (comp.currency === 'USD' ? '$' : (comp.currency || '$'));
-    dupontState.currencyUnit = comp.currency === 'INR' ? 'Cr' : 'B';
+    dupontState.currencySymbol = getCurrencySymbol(comp.currency);
+    dupontState.currencyUnit = getCurrencyUnit(comp.currency, comp.unit);
 
     if (dp.years && dp.periods && dp.periods.length) {
         dupontState.years = dp.years;
         dupontState.periods = dp.periods;
         dupontState.activeYearIndex = Math.min(2, dp.periods.length - 1);
     } else {
-        dupontState.years = ["FY23A", "FY24A", "FY25A", "FY26E", "FY27E", "FY28E", "FY29E", "FY30E"];
-        const revs = [1000.0, 1120.0, 1243.2, 1392.4, 1545.5, 1700.1, 1853.1, 2001.3];
-        const ebits = [215.0, 252.0, 305.2, 348.1, 394.1, 442.0, 491.1, 540.4];
-        const pbts = [186.6, 226.3, 282.2, 325.1, 372.1, 421.0, 471.1, 521.4];
-        const pats = [139.9, 169.7, 211.7, 243.8, 279.1, 315.8, 353.3, 391.1];
-        const assets = [826.2, 917.9, 1040.9, 1140.2, 1250.4, 1370.1, 1495.2, 1625.0];
-        const equities = [430.0, 520.1, 628.2, 735.5, 856.1, 988.4, 1130.0, 1280.5];
-
+        dupontState.years = [];
         dupontState.periods = [];
-        let prior = null;
-        for (let i = 0; i < dupontState.years.length; i++) {
-            const yr = dupontState.years[i];
-            const rev = revs[i];
-            const ebit = ebits[i];
-            const pbt = pbts[i];
-            const pat = pats[i];
-            const ass = assets[i];
-            const eq = equities[i];
-
-            const opM = ebit / rev;
-            const turn = rev / ass;
-            const lev = ass / eq;
-            const intB = pbt / ebit;
-            const taxB = pat / pbt;
-            const roe = pat / eq;
-
-            const yoyOp = prior ? roundNumber((opM - prior.opM) * 10000, 1) : 0;
-            const yoyTurn = prior ? roundNumber((turn - prior.turn) * 10000, 1) : 0;
-            const yoyLev = prior ? roundNumber((lev - prior.lev) * 10000, 1) : 0;
-            const yoyInt = prior ? roundNumber((intB - prior.intB) * 10000, 1) : 0;
-            const yoyTax = prior ? roundNumber((taxB - prior.taxB) * 10000, 1) : 0;
-            const yoyRoe = prior ? roundNumber((roe - prior.roe) * 10000, 1) : 0;
-
-            prior = { opM, turn, lev, intB, taxB, roe };
-
-            dupontState.periods.push({
-                year: yr,
-                is_projection: yr.endsWith('E'),
-                operating_margin: { ratio: opM, pct: opM * 100, numerator: ebit, denominator: rev, numerator_label: 'EBIT', denominator_label: 'Revenue', yoy_bps: yoyOp },
-                asset_turnover: { ratio: turn, multiple: turn, numerator: rev, denominator: ass, numerator_label: 'Revenue', denominator_label: 'Total Assets', yoy_bps: yoyTurn },
-                leverage_factor: { ratio: lev, multiple: lev, numerator: ass, denominator: eq, numerator_label: 'Total Assets', denominator_label: 'Total Equity', yoy_bps: yoyLev },
-                interest_burden: { ratio: intB, pct: intB * 100, is_drag: intB < 1.0, numerator: pbt, denominator: ebit, numerator_label: 'EBT', denominator_label: 'EBIT', yoy_bps: yoyInt },
-                tax_burden: { ratio: taxB, pct: taxB * 100, is_drag: taxB < 1.0, numerator: pat, denominator: pbt, numerator_label: 'Net Income', denominator_label: 'EBT', yoy_bps: yoyTax },
-                roe: { ratio: roe, pct: roe * 100, numerator: pat, denominator: eq, numerator_label: 'Net Income', denominator_label: 'Total Equity', yoy_bps: yoyRoe },
-                identity_verified: true,
-                max_discrepancy: 0.0
-            });
-        }
-        dupontState.activeYearIndex = 2;
+        dupontState.activeYearIndex = 0;
     }
 
     renderDuPontYearPills();
@@ -742,7 +752,10 @@ export function selectDuPontYear(idx) {
 
 export function renderDuPontWaterfall(idx) {
     const period = dupontState.periods[idx];
-    if (!period) return;
+    if (!period) {
+        renderDuPontEmptyState();
+        return;
+    }
 
     const calcProduct =
         period.operating_margin.ratio *

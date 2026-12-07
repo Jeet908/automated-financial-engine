@@ -160,6 +160,9 @@ def financial_model_to_engine_output(
         "terminal_growth_rate": float(vi.terminal_growth_rate),
         "exit_multiple": float(getattr(vi, "exit_multiple_ev_ebitda", 25.0)),
         "sensitivity_matrix": getattr(model.sensitivity, "matrix", None),
+        "sensitivity_row_values": getattr(model.sensitivity, "row_values", None),
+        "sensitivity_col_values": getattr(model.sensitivity, "col_values", None),
+        "sensitivity_title": getattr(model.sensitivity, "title", None),
     }
 
     # 6. Build Drivers
@@ -248,11 +251,12 @@ def financial_model_to_engine_output(
         "Bull": {
             "drivers": SimpleNamespace(**{
                 **drivers_dict,
-                "revenue_cagr": drivers_dict["revenue_cagr"] + 0.04,
-                "revenue_growth": drivers_dict["revenue_growth"] + 0.04,
+                "revenue_cagr": drivers_dict["revenue_cagr"] + 0.02,
+                "revenue_growth": drivers_dict["revenue_growth"] + 0.02,
+                "terminal_growth_rate": drivers_dict["terminal_growth_rate"] + 0.005,
             }),
             "model_output": mo,
-            "wacc": dcf_base["wacc"] - 0.005,
+            "wacc": dcf_base["wacc"],
             "ufcf": [f * 1.15 for f in dcf_res.fcff],
             "terminal_value": dcf_base["terminal_value"] * 1.25,
             "dcf_results": {
@@ -260,14 +264,16 @@ def financial_model_to_engine_output(
                 "enterprise_value": bull_ev,
                 "equity_value": bull_eq,
                 "price_per_share": bull_pps,
-                "wacc": dcf_base["wacc"] - 0.005,
+                "wacc": dcf_base["wacc"],
+                "terminal_growth_rate": dcf_base["terminal_growth_rate"] + 0.005,
             },
             "dcf": {
                 **dcf_base,
                 "enterprise_value": bull_ev,
                 "equity_value": bull_eq,
                 "price_per_share": bull_pps,
-                "wacc": dcf_base["wacc"] - 0.005,
+                "wacc": dcf_base["wacc"],
+                "terminal_growth_rate": dcf_base["terminal_growth_rate"] + 0.005,
             },
             "income_statement": is_dict,
             "balance_sheet": bs_dict,
@@ -276,11 +282,12 @@ def financial_model_to_engine_output(
         "Bear": {
             "drivers": SimpleNamespace(**{
                 **drivers_dict,
-                "revenue_cagr": max(0.02, drivers_dict["revenue_cagr"] - 0.04),
-                "revenue_growth": max(0.02, drivers_dict["revenue_growth"] - 0.04),
+                "revenue_cagr": max(0.01, drivers_dict["revenue_cagr"] - 0.02),
+                "revenue_growth": max(0.01, drivers_dict["revenue_growth"] - 0.02),
+                "terminal_growth_rate": max(0.01, drivers_dict["terminal_growth_rate"] - 0.005),
             }),
             "model_output": mo,
-            "wacc": dcf_base["wacc"] + 0.005,
+            "wacc": dcf_base["wacc"],
             "ufcf": [f * 0.85 for f in dcf_res.fcff],
             "terminal_value": dcf_base["terminal_value"] * 0.75,
             "dcf_results": {
@@ -288,14 +295,16 @@ def financial_model_to_engine_output(
                 "enterprise_value": bear_ev,
                 "equity_value": bear_eq,
                 "price_per_share": bear_pps,
-                "wacc": dcf_base["wacc"] + 0.005,
+                "wacc": dcf_base["wacc"],
+                "terminal_growth_rate": max(0.01, dcf_base["terminal_growth_rate"] - 0.005),
             },
             "dcf": {
                 **dcf_base,
                 "enterprise_value": bear_ev,
                 "equity_value": bear_eq,
                 "price_per_share": bear_pps,
-                "wacc": dcf_base["wacc"] + 0.005,
+                "wacc": dcf_base["wacc"],
+                "terminal_growth_rate": max(0.01, dcf_base["terminal_growth_rate"] - 0.005),
             },
             "income_statement": is_dict,
             "balance_sheet": bs_dict,
