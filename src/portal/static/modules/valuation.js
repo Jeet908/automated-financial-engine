@@ -539,6 +539,8 @@ export function renderLiveDashboard(data) {
     setFileLink('btn-dl-pdf', files.pdf_tearsheet);
     setFileLink('btn-preview-pdf', files.pdf_tearsheet ? `${files.pdf_tearsheet}?inline=true` : null);
     setFileLink('btn-dl-pptx', files.pptx_pitchbook);
+    const jobFileUrl = files.xlsx_model || files.pdf_tearsheet || '';
+    setFileLink('btn-dl-docx', jobFileUrl ? jobFileUrl.replace(/\/files\/[^/?]+$/, '/report.docx') : null);
     setFileLink('btn-dl-memo', files.investment_memo_md);
     setFileLink('btn-dl-audit', files.audit_certificate_json);
     setFileLink('hub-dl-zip', files.zip_pack);

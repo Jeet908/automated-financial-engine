@@ -40,6 +40,7 @@ from .database import (
 from .dependencies import AuthContext, get_verified_user, optional_audit_auth, require_model_write, require_scope
 from .plans import account_summary, require_plan_feature, reserve_job
 from .security import _secure_cookies, check_csrf
+from .word_report import DOCX_MEDIA_TYPE, build_word_report, report_filename
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["valuation"])
@@ -612,6 +613,33 @@ def download_job_file(
         media_type=media_type,
         filename=path.name if attachment else None,
         headers=headers,
+    )
+
+
+@router.get("/jobs/{job_id}/report.docx")
+def download_word_report(
+    job_id: str,
+    auth: AuthContext = Depends(require_scope("model:read", allow_guest=True)),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Editable Word valuation report, built on demand from the finished job's result."""
+    job = get_tenant_job(db, job_id, auth.tenant_id)
+    if job is None or job.status != "succeeded":
+        raise HTTPException(status_code=404, detail="Report not found.")
+    result = json.loads(job.result_json or "{}")
+    if not result.get("company"):
+        raise HTTPException(status_code=404, detail="Report not found.")
+
+    content = build_word_report(result, generated_at=job.updated_at or job.created_at)
+    return Response(
+        content=content,
+        media_type=DOCX_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": f'attachment; filename="{report_filename(result)}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Robots-Tag": "noindex, nofollow",
+        },
     )
 
 

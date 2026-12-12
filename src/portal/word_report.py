@@ -1,0 +1,223 @@
+"""Editable Word (.docx) valuation report built from a finished valuation job.
+
+The report is a draft for the valuer to review, complete and sign. It only states
+figures the engine produced; anything the engine cannot know (client, purpose,
+valuation date, applicable standard) is left as a bracketed field to fill in.
+"""
+from __future__ import annotations
+
+import io
+from datetime import datetime, timezone
+from typing import Any, Mapping
+
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Pt, RGBColor
+
+BRAND_GREEN = RGBColor(0x05, 0x96, 0x69)
+MUTED = RGBColor(0x46, 0x57, 0x4F)
+FILL_IN = RGBColor(0xB4, 0x53, 0x09)
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+LIMITING_CONDITIONS = (
+    "Financial information was taken from the uploaded books or public filings named in the audit "
+    "certificate and was not audited by the preparer of this report.",
+    "Projections are estimates of future performance; actual results will differ and the differences may be material.",
+    "The value is stated as at the valuation date and for the stated purpose only, and should not be used for any other purpose.",
+    "Market data (risk-free rate, equity risk premium, beta and peer multiples) reflects sources available on the date the model was run.",
+    "This draft was generated with ValuCore. The registered valuer is responsible for reviewing the assumptions, "
+    "applying professional judgement and issuing the final report.",
+)
+
+
+def _num(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _money(value: Any, currency: str, suffix: str = "") -> str:
+    amount = _num(value)
+    if amount is None:
+        return "Not available"
+    return f"{currency} {amount:,.2f}{suffix}"
+
+
+def _pct(value: Any) -> str:
+    amount = _num(value)
+    return "Not available" if amount is None else f"{amount:.2f}%"
+
+
+def _fill_in(paragraph, text: str) -> None:
+    run = paragraph.add_run(f"[{text}]")
+    run.font.color.rgb = FILL_IN
+    run.italic = True
+
+
+def _labelled_line(doc: Document, label: str, value: str | None = None, fill_hint: str | None = None) -> None:
+    paragraph = doc.add_paragraph()
+    paragraph.add_run(f"{label}: ").bold = True
+    if value is not None:
+        paragraph.add_run(value)
+    else:
+        _fill_in(paragraph, fill_hint or "to be completed by the valuer")
+
+
+def _table(doc: Document, rows: list[tuple[str, str]], header: tuple[str, str] | None = None) -> None:
+    table = doc.add_table(rows=0, cols=2)
+    table.style = "Light Grid Accent 1"
+    if header:
+        cells = table.add_row().cells
+        for cell, text in zip(cells, header):
+            cell.text = text
+            cell.paragraphs[0].runs[0].bold = True
+    for label, value in rows:
+        cells = table.add_row().cells
+        cells[0].text = label
+        cells[1].text = value
+    doc.add_paragraph()
+
+
+def _heading(doc: Document, text: str) -> None:
+    heading = doc.add_heading(text, level=1)
+    for run in heading.runs:
+        run.font.color.rgb = BRAND_GREEN
+
+
+def _cover(doc: Document, company: Mapping[str, Any], generated: str) -> None:
+    title = doc.add_heading("Valuation Report", level=0)
+    title.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    subject = doc.add_paragraph()
+    run = subject.add_run(str(company.get("name") or "Subject company"))
+    run.bold = True
+    run.font.size = Pt(18)
+    note = doc.add_paragraph()
+    note_run = note.add_run(
+        f"Draft prepared with ValuCore on {generated}. For review, completion and signature by the registered valuer."
+    )
+    note_run.font.color.rgb = MUTED
+    note_run.italic = True
+
+
+def _engagement(doc: Document) -> None:
+    _heading(doc, "1. Engagement")
+    _labelled_line(doc, "Client", fill_hint="client name and address")
+    _labelled_line(doc, "Purpose of valuation", fill_hint="e.g. issue of shares under Rule 11UA, FEMA pricing, ESOP, Companies Act s.247")
+    _labelled_line(doc, "Valuation date", fill_hint="date")
+    _labelled_line(doc, "Standard applied", fill_hint="e.g. ICAI Valuation Standards 2018 / IVS")
+    _labelled_line(doc, "Premise of value", fill_hint="e.g. going concern, fair market value")
+
+
+def _subject(doc: Document, company: Mapping[str, Any]) -> None:
+    _heading(doc, "2. Subject company")
+    _table(doc, [
+        ("Name", str(company.get("name") or "Not available")),
+        ("Identifier / ticker", str(company.get("ticker") or "Not available")),
+        ("Exchange / status", str(company.get("exchange") or ("Listed" if company.get("is_public", True) else "Unlisted"))),
+        ("Industry", str(company.get("industry") or "Not available")),
+        ("Reporting currency", str(company.get("currency") or "Not available")),
+    ])
+
+
+def _methodology(doc: Document, company: Mapping[str, Any]) -> None:
+    _heading(doc, "3. Approach and method")
+    doc.add_paragraph(
+        "Income approach: discounted cash flow (DCF). Free cash flows were projected from a linked, "
+        "balanced three-statement model and discounted at the weighted average cost of capital (WACC), "
+        f"estimated at {_pct(company.get('wacc'))} in the company's reporting currency. A terminal value "
+        "captures cash flows beyond the explicit forecast period."
+    )
+    doc.add_paragraph(
+        "Market approach: comparable listed companies were used as a cross-check where peer data was available."
+    )
+    paragraph = doc.add_paragraph()
+    paragraph.add_run("Valuer's reasons for the approach chosen and weights applied: ").bold = True
+    _fill_in(paragraph, "to be completed by the valuer")
+
+
+def _conclusion(doc: Document, company: Mapping[str, Any]) -> None:
+    currency = str(company.get("currency") or "")
+    _heading(doc, "4. Summary of value")
+    rows = [
+        ("Enterprise value", _money(company.get("enterprise_value"), currency)),
+        ("Equity value", _money(company.get("equity_value"), currency)),
+        ("Discount rate (WACC)", _pct(company.get("wacc"))),
+    ]
+    per_share = _num(company.get("fair_value_per_share"))
+    market = _num(company.get("current_market_price"))
+    if per_share:
+        rows.append(("Value per share", _money(per_share, currency)))
+    if market and per_share:
+        gap = (per_share / market - 1.0) * 100.0
+        direction = "above" if gap >= 0 else "below"
+        rows.append(("Market price on run date", _money(market, currency)))
+        rows.append(("Value versus market price", f"{abs(gap):.2f}% {direction} market"))
+    _table(doc, rows, header=("Measure", "Result"))
+
+
+def _range(doc: Document, monte_carlo: Mapping[str, Any] | None, currency: str) -> None:
+    if not monte_carlo:
+        return
+    percentiles = [("10th percentile", "pct_10"), ("25th percentile", "pct_25"), ("75th percentile", "pct_75"), ("90th percentile", "pct_90")]
+    rows = [(label, _money(monte_carlo.get(key), currency)) for label, key in percentiles if monte_carlo.get(key) is not None]
+    if not rows:
+        return
+    _heading(doc, "5. Range of value")
+    doc.add_paragraph(
+        "Per-share value across 10,000 simulated combinations of growth, margin and discount-rate assumptions:"
+    )
+    _table(doc, rows, header=("Percentile", "Value per share"))
+
+
+def _checks(doc: Document, audit: Mapping[str, Any] | None, merkle_root: str | None) -> None:
+    _heading(doc, "6. Model integrity and sources")
+    audit = audit or {}
+    status = "Passed" if audit.get("is_valid") else str(audit.get("overall_status") or "Not available")
+    rows = [("Accounting checks", status), ("Largest balance difference", f"{_num(audit.get('max_discrepancy')) or 0.0:.2f}")]
+    for check in audit.get("checks") or []:
+        rows.append((str(check.get("name", "Check")), "Passed" if check.get("passed") else "Failed"))
+    _table(doc, rows, header=("Check", "Result"))
+    if merkle_root:
+        doc.add_paragraph(
+            "Every figure in the accompanying Excel model is traced to its source in the audit certificate. "
+            f"Audit certificate fingerprint (SHA-256): {merkle_root}"
+        )
+
+
+def _conditions_and_signature(doc: Document) -> None:
+    _heading(doc, "7. Assumptions and limiting conditions")
+    for condition in LIMITING_CONDITIONS:
+        doc.add_paragraph(condition, style="List Number")
+    _heading(doc, "8. Valuer's declaration and signature")
+    _fill_in(doc.add_paragraph(), "valuer's statement of independence and conclusion of value")
+    for label in ("Name of registered valuer", "Registration number", "Place", "Date", "Signature"):
+        _labelled_line(doc, label, fill_hint="")
+
+
+def build_word_report(result: Mapping[str, Any], generated_at: datetime | None = None) -> bytes:
+    """Return the .docx bytes for a finished valuation result."""
+    company = result.get("company") or {}
+    generated = (generated_at or datetime.now(timezone.utc)).strftime("%d %B %Y")
+    doc = Document()
+    doc.styles["Normal"].font.name = "Calibri"
+    doc.styles["Normal"].font.size = Pt(11)
+
+    _cover(doc, company, generated)
+    _engagement(doc)
+    _subject(doc, company)
+    _methodology(doc, company)
+    _conclusion(doc, company)
+    _range(doc, result.get("monte_carlo"), str(company.get("currency") or ""))
+    _checks(doc, result.get("accounting_audit"), result.get("merkle_root_sha256"))
+    _conditions_and_signature(doc)
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    return buffer.getvalue()
+
+
+def report_filename(result: Mapping[str, Any]) -> str:
+    company = result.get("company") or {}
+    stem = "".join(ch for ch in str(company.get("ticker") or company.get("name") or "company") if ch.isalnum() or ch in "-_")
+    return f"{stem or 'company'}_Valuation_Report_DRAFT.docx"
