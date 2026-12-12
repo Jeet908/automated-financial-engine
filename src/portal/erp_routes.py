@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import logging
 import os
+from src.runtime_config import is_production
 import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List
@@ -162,7 +163,7 @@ def erp_oauth_callback(
         raise HTTPException(status_code=400, detail="Invalid ERP provider.")
 
     parts = state.split(":")
-    is_prod = os.environ.get("APP_ENV") == "production" or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+    is_prod = is_production()
     if len(parts) == 4:
         if parts[2] != prov_key:
             raise HTTPException(status_code=400, detail="Invalid OAuth state parameter.")

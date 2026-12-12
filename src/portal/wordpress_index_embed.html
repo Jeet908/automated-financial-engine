@@ -1,6 +1,6 @@
 <!-- =========================================================================
-     MarketLens Analytics - Public Sector Valuation Index Embed Snippet
-     Designed for SaasLauncher WordPress Theme (www.marketlensanalytics.in)
+     ValuCore - Public Sector Valuation Index Embed Snippet
+     Designed for SaasLauncher WordPress Theme (valucore.onrender.com)
      Paste directly into a WordPress Custom HTML / Gutenberg Block.
      ========================================================================= -->
 <div id="ml-public-index-widget" class="ml-widget-container">
@@ -163,7 +163,7 @@
     <div class="ml-header">
         <div class="ml-title-group">
             <h3>
-                <span>⚡</span> MarketLens Public Sector Valuation Index
+                <span>⚡</span> ValuCore Public Sector Valuation Index
             </h3>
             <p>Daily 00:00 UTC Intrinsic DCF Multiples &middot; 0.000000e+00 Balance Sheet Verified</p>
         </div>
@@ -294,7 +294,7 @@
             All models audited via 6-gate invariant verification with zero manual plug figures.
         </div>
         <div>
-            <a href="https://automated-financial-engine-production.up.railway.app/?trial=1" target="_blank" rel="noopener" class="ml-cta-btn">
+            <a href="https://valucore.onrender.com/?trial=1" target="_blank" rel="noopener" class="ml-cta-btn">
                 Run Free Valuation on Your Company &rarr;
             </a>
         </div>
@@ -303,7 +303,7 @@
     <!-- Client-side dynamic live data hydrator -->
     <script>
         (function() {
-            var API_URL = "https://automated-financial-engine-production.up.railway.app/api/v1/public/indices";
+            var API_URL = "https://valucore.onrender.com/api/v1/public/indices";
             var grid = document.getElementById("ml-indices-grid");
             if (!grid || !window.fetch) return;
 
@@ -335,7 +335,7 @@
                 })
                 .catch(function(err) {
                     // Graceful fallback to static pre-rendered cards
-                    console.warn("[MarketLens Widget] Using static cache:", err);
+                    console.warn("[ValuCore Widget] Using static cache:", err);
                 });
         })();
     </script>

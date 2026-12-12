@@ -3,7 +3,7 @@ Verification Suite for Open Benchmark Authority & Live Public Sector Valuation I
 Tests:
 1. benchmarks/run_benchmark.py execution, 0.000000e+00 balance sheet precision, 100% 6-gate invariant pass rate, and report generation.
 2. GET /api/v1/public/indices & GET /api/v1/public/indices/{sector_slug} public endpoints (zero private tenant exposure).
-3. Public HTML5 SEO pages (/indices and /indices/{sector_slug}) and targeted CORS headers for https://www.marketlensanalytics.in.
+3. Public HTML5 SEO pages (/indices and /indices/{sector_slug}) and targeted CORS headers for https://valucore.onrender.com.
 4. WordPress REST API sync resilience (graceful skipping when unconfigured, valid payload generation when mocked).
 5. Daily Celery/worker task execution for sector index refresh.
 """
@@ -167,7 +167,7 @@ def test_public_indices_html_pages_and_cors():
     assert "ValuCore" in portal_resp.text
 
     # 6. CORS verification on /api/v1/public/indices
-    cors_origin = "https://www.marketlensanalytics.in"
+    cors_origin = "https://valucore.onrender.com"
     cors_resp = client.get("/api/v1/public/indices", headers={"Origin": cors_origin})
     assert cors_resp.status_code == 200
     assert cors_resp.headers.get("access-control-allow-origin") == cors_origin
@@ -178,9 +178,9 @@ def test_public_indices_html_pages_and_cors():
     assert options_resp.headers.get("access-control-allow-origin") == cors_origin
     assert "GET" in options_resp.headers.get("access-control-allow-methods", "")
 
-    # Subdomain origin https://app.marketlensanalytics.in
-    app_cors_resp = client.get("/api/v1/public/indices", headers={"Origin": "https://app.marketlensanalytics.in"})
-    assert app_cors_resp.headers.get("access-control-allow-origin") == "https://app.marketlensanalytics.in"
+    # Subdomain origin https://valucore.onrender.com
+    app_cors_resp = client.get("/api/v1/public/indices", headers={"Origin": "https://valucore.onrender.com"})
+    assert app_cors_resp.headers.get("access-control-allow-origin") == "https://valucore.onrender.com"
 
     # Private API endpoint must NOT return CORS for external origin
     private_resp = client.post("/api/v1/model/live-scrape", headers={"Origin": cors_origin})
@@ -210,14 +210,14 @@ def test_wordpress_sync_resilience_and_payload_formatting():
     import os
     os.environ["WP_USERNAME"] = "marketlens_admin"
     os.environ["WP_APP_PASSWORD"] = "abcd-1234-efgh-5678"
-    os.environ["WP_SITE_URL"] = "https://www.marketlensanalytics.in"
+    os.environ["WP_SITE_URL"] = "https://valucore.onrender.com"
 
     mock_client = MagicMock(spec=httpx.Client)
     mock_response = MagicMock(spec=httpx.Response)
     mock_response.status_code = 201
     mock_response.json.return_value = {
         "id": 1042,
-        "link": "https://www.marketlensanalytics.in/daily-sector-valuation-brief-2026-11-20",
+        "link": "https://valucore.onrender.com/daily-sector-valuation-brief-2026-11-20",
     }
     mock_client.post.return_value = mock_response
 

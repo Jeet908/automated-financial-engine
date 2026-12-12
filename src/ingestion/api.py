@@ -4,7 +4,7 @@ FastAPI application for the Automated Financial Modeling & Valuation Engine.
 Endpoints:
 ---------
 GET  /
-    Serves the MarketLens Analytics zero-click client portal UI (src/portal/index.html).
+    Serves the ValuCore zero-click client portal UI (src/portal/index.html).
 GET  /portal
     Direct route to the client portal UI.
 POST /api/v1/model/generate-pack
@@ -46,7 +46,7 @@ OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 PORTAL_INDEX_PATH = PROJECT_ROOT / "src" / "portal" / "index.html"
 
 app = FastAPI(
-    title="MarketLens Automated Financial Modeling & Valuation Engine API",
+    title="ValuCore Automated Financial Modeling & Valuation Engine API",
     version="1.0.0",
     description="Zero-touch ingestion, 3-statement forecast, DCF valuation, and Executive Pack compiler.",
 )
@@ -222,7 +222,7 @@ class _FallbackExecutivePackCompiler:
             title_layout = prs.slide_layouts[0]
             slide1 = prs.slides.add_slide(title_layout)
             slide1.shapes.title.text = f"{metadata.get('name', 'Client Entity')} — Valuation & Financial Model"
-            slide1.placeholders[1].text = f"MarketLens Analytics Institutional Pack\nStandard: {metadata.get('standard', 'Ind AS')} • 5-Year Forecast Horizon"
+            slide1.placeholders[1].text = f"ValuCore Institutional Pack\nStandard: {metadata.get('standard', 'Ind AS')} • 5-Year Forecast Horizon"
 
             # Slide 2: Valuation Summary
             bullet_layout = prs.slide_layouts[1]
@@ -308,7 +308,7 @@ async def health() -> Dict[str, str]:
 @app.get("/portal", response_class=FileResponse, tags=["UI"])
 @app.get("/app", response_class=FileResponse, tags=["UI"])
 async def client_portal():
-    """Serves the MarketLens Analytics client portal UI."""
+    """Serves the ValuCore client portal UI."""
     if not PORTAL_INDEX_PATH.exists():
         raise HTTPException(status_code=404, detail="Client portal index.html not found.")
     return FileResponse(path=str(PORTAL_INDEX_PATH), media_type="text/html")
@@ -621,5 +621,5 @@ async def live_scrape(req: LiveScrapeRequest):
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("PORT", 8000))
-    print(f"[*] Starting MarketLens Financial Engine on http://0.0.0.0:{port} ...")
+    print(f"[*] Starting ValuCore Financial Engine on http://0.0.0.0:{port} ...")
     uvicorn.run("src.ingestion.api:app", host="0.0.0.0", port=port, reload=False)

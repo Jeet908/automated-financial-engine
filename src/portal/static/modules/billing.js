@@ -881,7 +881,7 @@ export function copyApiSnippet(kind) {
         code = `import requests
 
 API_KEY = "ml_live_YOUR_SECRET_KEY"
-BASE_URL = "https://automated-financial-engine-production.up.railway.app"
+BASE_URL = "https://valucore.onrender.com"
 
 # 1. Submit Financial Ingestion Pack
 with open("financials.xlsx", "rb") as f:

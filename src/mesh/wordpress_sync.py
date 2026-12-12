@@ -1,5 +1,5 @@
 """
-WordPress REST API Automated Sync for www.marketlensanalytics.in.
+WordPress REST API Automated Sync for valucore.onrender.com.
 Publishes and updates the Daily Sector Valuation Market Brief post on the WordPress frontend.
 Skips gracefully if WordPress credentials (WP_USERNAME, WP_APP_PASSWORD) are unset.
 """
@@ -15,7 +15,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_WP_SITE_URL = "https://www.marketlensanalytics.in"
+DEFAULT_WP_SITE_URL = "https://valucore.onrender.com"
 
 
 def format_market_brief_html(indices_data: List[Dict[str, Any]]) -> str:
@@ -39,7 +39,7 @@ def format_market_brief_html(indices_data: List[Dict[str, Any]]) -> str:
         """
 
     html = f"""
-    <p><em>MarketLens Quantitative Intelligence Briefing &middot; Published {date_str} at 00:00 UTC</em></p>
+    <p><em>ValuCore Quantitative Intelligence Briefing &middot; Published {date_str} at 00:00 UTC</em></p>
 
     <p>Welcome to the <strong>Daily Public Sector Valuation Index</strong> report, calculated programmatically from live regulatory filings across India Ind AS (Schedule III), US GAAP (SEC EDGAR), and UK/EU IFRS (Companies House).</p>
 
@@ -69,7 +69,7 @@ def format_market_brief_html(indices_data: List[Dict[str, Any]]) -> str:
     <div style="background:#fff7ed; border-left:4px solid #ff5a1f; padding:16px; margin:24px 0; border-radius:4px;">
         <h4 style="margin-top:0; color:#c2410c;">Benchmark Your Company Live</h4>
         <p style="margin-bottom:12px;">Compare your private or public company against these exact sector distributions with an autonomous 3-statement model.</p>
-        <p><a href="https://automated-financial-engine-production.up.railway.app/?trial=1" style="background:#ff5a1f; color:#ffffff; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:700; display:inline-block;">Start Free 14-Day Executive Trial &rarr;</a></p>
+        <p><a href="https://valucore.onrender.com/?trial=1" style="background:#ff5a1f; color:#ffffff; padding:10px 18px; text-decoration:none; border-radius:6px; font-weight:700; display:inline-block;">Start Free 14-Day Executive Trial &rarr;</a></p>
     </div>
     """
     return html

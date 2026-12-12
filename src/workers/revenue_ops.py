@@ -44,7 +44,7 @@ def run_trial_expiry_and_dunning_cycle(
     ref_now = _normalize_utc(now) or utc_now()
     date_key = ref_now.strftime("%Y-%m-%d")
     trial_cutoff = ref_now + timedelta(days=3)
-    app_url = (os.environ.get("PUBLIC_APP_URL") or "https://www.marketlensanalytics.in").rstrip("/")
+    app_url = (os.environ.get("PUBLIC_APP_URL") or "https://valucore.onrender.com").rstrip("/")
     smtp_ready = email_delivery_configured()
 
     rows = db.execute(select(Subscription, User).join(User, Subscription.user_id == User.id)).all()

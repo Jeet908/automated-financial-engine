@@ -8,9 +8,9 @@
 
 ## 1. Executive Summary & Audit Scorecard
 
-This benchmark compares the **Deterministic MarketLens Quantitative Engine** against an unverified / generic Large Language Model (LLM) financial modeling baseline across **India Ind AS / Schedule III**, **US GAAP**, and **UK / EU IFRS** corporate filings.
+This benchmark compares the **Deterministic ValuCore Quantitative Engine** against an unverified / generic Large Language Model (LLM) financial modeling baseline across **India Ind AS / Schedule III**, **US GAAP**, and **UK / EU IFRS** corporate filings.
 
-| Metric / Audit Check | MarketLens Engine (Deterministic) | Generic LLM Baseline (Unverified) | Advantage |
+| Metric / Audit Check | ValuCore Engine (Deterministic) | Generic LLM Baseline (Unverified) | Advantage |
 | :--- | :---: | :---: | :---: |
 | **Balance Sheet Max Discrepancy** | **`0.000000e+00`** | `~0.185` | **Exact Zero Drift ($Assets \equiv L+E$)** |
 | **6/6 Accounting Invariant Pass Rate** | **`100.0%` (18/18)** | `27.8%` (5/18) | **+66.7% Integrity Guard** |
@@ -36,7 +36,7 @@ This benchmark compares the **Deterministic MarketLens Quantitative Engine** aga
 | Gate | Debt Amortization Roll-Forward | `0.000000e+00` | ✅ PASS |
 | Gate | Working Capital Change Reconciliation | `0.000000e+00` | ✅ PASS |
 
-**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`2.29 ms`** vs. LLM drift of **`0.1420`** in **`2740.0 ms`**.
+**Regime Comparison**: ValuCore solved with **`0.000000e+00`** error in **`2.29 ms`** vs. LLM drift of **`0.1420`** in **`2740.0 ms`**.
 
 ### US GAAP (US GAAP (FASB ASC 606))
 - **Sector / Test Bed**: Enterprise Cloud & SaaS (USD Millions)
@@ -52,7 +52,7 @@ This benchmark compares the **Deterministic MarketLens Quantitative Engine** aga
 | Gate | Debt Amortization Roll-Forward | `0.000000e+00` | ✅ PASS |
 | Gate | Working Capital Change Reconciliation | `0.000000e+00` | ✅ PASS |
 
-**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`1.99 ms`** vs. LLM drift of **`0.0980`** in **`3120.0 ms`**.
+**Regime Comparison**: ValuCore solved with **`0.000000e+00`** error in **`1.99 ms`** vs. LLM drift of **`0.0980`** in **`3120.0 ms`**.
 
 ### UK / EU IFRS (IFRS (IAS 1 / IAS 7 / IFRS 15))
 - **Sector / Test Bed**: Heavy Industrial & Aerospace (GBP/EUR Millions)
@@ -68,7 +68,7 @@ This benchmark compares the **Deterministic MarketLens Quantitative Engine** aga
 | Gate | Debt Amortization Roll-Forward | `0.000000e+00` | ✅ PASS |
 | Gate | Working Capital Change Reconciliation | `0.000000e+00` | ✅ PASS |
 
-**Regime Comparison**: MarketLens solved with **`0.000000e+00`** error in **`5.02 ms`** vs. LLM drift of **`0.1850`** in **`2890.0 ms`**.
+**Regime Comparison**: ValuCore solved with **`0.000000e+00`** error in **`5.02 ms`** vs. LLM drift of **`0.1850`** in **`2890.0 ms`**.
 
 ---
 
@@ -95,4 +95,4 @@ python benchmarks/run_benchmark.py
 The report and raw data are output to `benchmarks/BENCHMARK_REPORT.md` and `benchmarks/benchmark_results.json`.
 
 ---
-MarketLens Analytics &middot; Quantitative Financial Engineering & Sovereign Financial Intelligence
+ValuCore &middot; Quantitative Financial Engineering & Sovereign Financial Intelligence

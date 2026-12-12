@@ -113,10 +113,7 @@ def clear_session(request: Request, response: Response) -> None:
 
 
 def _secure_cookies() -> bool:
-    return (
-        os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
-        or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
-    )
+    return is_production()
 
 
 def email_token_hash(token: str) -> str:

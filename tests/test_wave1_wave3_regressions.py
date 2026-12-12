@@ -215,7 +215,7 @@ def test_wave3_security_cors_csp_legal_and_csrf(monkeypatch: pytest.MonkeyPatch)
     bad_opt = client.options("/api/v1/public/indices", headers={"Origin": "https://evil.example.com"})
     assert bad_opt.status_code == 403
 
-    good_opt = client.options("/api/v1/public/indices", headers={"Origin": "https://valucore.ai"})
+    good_opt = client.options("/api/v1/public/indices", headers={"Origin": "https://valucore.onrender.com"})
     assert good_opt.status_code == 200
     assert good_opt.headers.get("vary") == "Origin"
 

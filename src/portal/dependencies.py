@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+from src.runtime_config import client_ip, is_production
 import secrets
 import threading
 import time
@@ -250,13 +251,9 @@ def authenticate_request(
                 status_code=401,
                 detail="Guest valuation limit reached (1 run). Sign up for a 14-day free trial or sign in to continue.",
             )
-        if required_scope == "model:write" and (
-            os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
-            or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
-        ):
-            client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-                         or (request.client.host if request.client else "unknown"))
-            if not _allow_guest_ip(client_ip):
+        if required_scope == "model:write" and is_production():
+            visitor_ip = client_ip(request.headers, request.client.host if request.client else "unknown")
+            if not _allow_guest_ip(visitor_ip):
                 raise HTTPException(
                     status_code=429,
                     detail="Guest valuation rate limit reached for this network. Sign up for a free trial to continue.",

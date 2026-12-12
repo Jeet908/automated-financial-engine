@@ -1,1 +1,1 @@
-"""Storage package for MarketLens Analytics."""
+"""Storage package for ValuCore."""

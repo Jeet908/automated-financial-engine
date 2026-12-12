@@ -1,7 +1,7 @@
 """
 Daily Public Sector Valuation Index Celery & In-Process Tasks.
 Runs at 00:00 UTC alongside regulatory mesh updates to recalculate sector DCF indices
-and trigger the automated WordPress publish to www.marketlensanalytics.in.
+and trigger the automated WordPress publish to valucore.onrender.com.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _task_wrapper(*task_args, **task_kwargs):
 def refresh_public_sector_indices_task(self=None) -> Dict[str, Any]:
     """
     Recalculates the 4 public sector indices, validates 0.000000e+00 accounting status,
-    and publishes the daily Sector Valuation Market Brief to www.marketlensanalytics.in.
+    and publishes the daily Sector Valuation Market Brief to valucore.onrender.com.
     """
     logger.info("[*] Commencing Daily 00:00 UTC Public Sector Index refresh...")
 

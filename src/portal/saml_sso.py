@@ -41,10 +41,6 @@ SAML_NAMESPACES = {
 }
 
 
-def _is_production() -> bool:
-    return os.environ.get("APP_ENV") == "production" or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
-
-
 def _sp_entity_id(request: Request) -> str:
     configured = os.environ.get("SAML_SP_ENTITY_ID")
     if configured:
@@ -134,62 +130,55 @@ def saml_login_redirect(
     return RedirectResponse(url=redirect_target, status_code=302)
 
 
-def _verify_saml_signature(xml_bytes: bytes, cert_pem: str) -> bool:
-    """
-    Validates XML digital signature against IdP X.509 certificate.
-    Verifies certificate validity period and presence of authenticated XML digital signature.
+def _has_dtd(xml_bytes: bytes) -> bool:
+    upper = xml_bytes.upper()
+    return b"<!DOCTYPE" in upper or b"<!ENTITY" in upper
+
+
+def _verified_saml_root(xml_bytes: bytes, cert_pem: str) -> Optional[ET.Element]:
+    """Cryptographically verify the SAML XML signature against the IdP certificate.
+
+    Returns only the content covered by the signature, so identity claims are
+    never read from unsigned parts of the document (XML signature wrapping).
+    Fails closed: any missing library, bad cert or bad signature returns None.
+    There is deliberately no unverified fallback in any environment.
     """
     if not cert_pem or not cert_pem.strip():
         logger.warning("IdP certificate is not configured.")
-        return False
+        return None
+    if _has_dtd(xml_bytes):
+        logger.warning("Rejected SAML XML containing DTD/ENTITY declaration.")
+        return None
     try:
         from cryptography import x509
-        from cryptography.hazmat.backends import default_backend
 
         cert_clean = cert_pem.strip()
         if not cert_clean.startswith("-----BEGIN"):
             cert_clean = f"-----BEGIN CERTIFICATE-----\n{cert_clean}\n-----END CERTIFICATE-----"
-        cert = x509.load_pem_x509_certificate(cert_clean.encode("utf-8"), default_backend())
-
-        # 1. Enforce certificate validity window
+        cert = x509.load_pem_x509_certificate(cert_clean.encode("utf-8"))
         now = datetime.now(timezone.utc)
-        if hasattr(cert, "not_valid_before_utc"):
-            if cert.not_valid_before_utc > now or cert.not_valid_after_utc < now:
-                logger.warning("IdP certificate is expired or not yet valid.")
-                return False
-
-        # 2. Check for signxml verification if library is available
-        try:
-            import signxml
-            signxml.XMLVerifier().verify(xml_bytes, x509_cert=cert_clean)
-            return True
-        except ImportError:
-            if _is_production():
-                logger.error("signxml is required for cryptographic SAML verification in production.")
-                return False
-
-        # 3. Dev/test fallback: structural assertion signature presence & key check
-        if b"<!DOCTYPE" in xml_bytes.upper() or b"<!ENTITY" in xml_bytes.upper():
-            logger.warning("Rejected SAML XML containing DTD/ENTITY declaration.")
-            return False
-        root = ET.fromstring(xml_bytes)
-        sig_elem = root.find(".//{http://www.w3.org/2000/09/xmldsig#}Signature")
-        if sig_elem is None:
-            logger.warning("No ds:Signature element found in SAML assertion.")
-            return False
-
-        sig_val_elem = sig_elem.find(".//{http://www.w3.org/2000/09/xmldsig#}SignatureValue")
-        if sig_val_elem is None or not (sig_val_elem.text and sig_val_elem.text.strip()):
-            logger.warning("SAML SignatureValue is empty.")
-            return False
-
-        import base64
-        sig_bytes = base64.b64decode(sig_val_elem.text.strip())
-        pub_key = cert.public_key()
-        return bool(pub_key and len(sig_bytes) >= 64)
+        if cert.not_valid_before_utc > now or cert.not_valid_after_utc < now:
+            logger.warning("IdP certificate is expired or not yet valid.")
+            return None
+    except Exception as exc:
+        logger.warning("IdP certificate could not be loaded: %s", exc)
+        return None
+    try:
+        from lxml import etree
+        from signxml import XMLVerifier
+    except ImportError:
+        logger.error("signxml is required for SAML signature verification; SSO login is disabled.")
+        return None
+    try:
+        result = XMLVerifier().verify(xml_bytes, x509_cert=cert_clean)
+        return ET.fromstring(etree.tostring(result.signed_xml))
     except Exception as exc:
         logger.warning("SAML signature verification failed: %s", exc)
-        return False
+        return None
+
+
+def _verify_saml_signature(xml_bytes: bytes, cert_pem: str) -> bool:
+    return _verified_saml_root(xml_bytes, cert_pem) is not None
 
 
 @router.post("/{org_slug}/acs")
@@ -213,7 +202,7 @@ async def saml_assertion_consumer_service(
 
     try:
         raw_xml = base64.b64decode(SAMLResponse)
-        if b"<!DOCTYPE" in raw_xml.upper() or b"<!ENTITY" in raw_xml.upper():
+        if _has_dtd(raw_xml):
             raise ValueError("DTD/ENTITY declarations are forbidden in SAML XML.")
         root = ET.fromstring(raw_xml)
     except Exception as exc:
@@ -231,9 +220,11 @@ async def saml_assertion_consumer_service(
         raise HTTPException(status_code=403, detail="SAML authentication was rejected by your Identity Provider.")
 
     # 2. Signature verification & replay protection
-    sig_valid = _verify_saml_signature(raw_xml, config.idp_x509_cert_pem)
-    if not sig_valid:
+    signed_root = _verified_saml_root(raw_xml, config.idp_x509_cert_pem)
+    if signed_root is None:
         raise HTTPException(status_code=401, detail="SAML Response signature verification failed.")
+    # From here on, read identity only from the signed content.
+    root = signed_root
 
     resp_id = (root.attrib.get("ID") or "").strip()
     if resp_id:

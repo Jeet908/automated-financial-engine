@@ -1,6 +1,6 @@
-# Contributing to MarketLens Analytics
+# Contributing to ValuCore
 
-Thank you for your interest in contributing to **MarketLens Analytics** (`automated-financial-engine`).
+Thank you for your interest in contributing to **ValuCore** (`automated-financial-engine`).
 
 ## Development Workflow
 

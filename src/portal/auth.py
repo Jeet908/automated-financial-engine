@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import logging
 import os
+from src.runtime_config import is_production
 import re
 import secrets
 from datetime import timedelta
@@ -84,7 +85,7 @@ def _public_base_url(request: Request) -> str:
         return configured.rstrip("/")
     if railway_domain:
         return f"https://{railway_domain}".rstrip("/")
-    if os.environ.get("APP_ENV") == "production" or os.environ.get("RAILWAY_ENVIRONMENT"):
+    if is_production():
         raise HTTPException(status_code=503, detail="The public application URL is not configured.")
     return str(request.base_url).rstrip("/")
 

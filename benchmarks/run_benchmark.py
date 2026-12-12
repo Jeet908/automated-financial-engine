@@ -244,9 +244,9 @@ def _generate_markdown_report(data: Dict[str, Any]) -> str:
         "",
         "## 1. Executive Summary & Audit Scorecard",
         "",
-        "This benchmark compares the **Deterministic MarketLens Quantitative Engine** against an unverified / generic Large Language Model (LLM) financial modeling baseline across **India Ind AS / Schedule III**, **US GAAP**, and **UK / EU IFRS** corporate filings.",
+        "This benchmark compares the **Deterministic ValuCore Quantitative Engine** against an unverified / generic Large Language Model (LLM) financial modeling baseline across **India Ind AS / Schedule III**, **US GAAP**, and **UK / EU IFRS** corporate filings.",
         "",
-        "| Metric / Audit Check | MarketLens Engine (Deterministic) | Generic LLM Baseline (Unverified) | Advantage |",
+        "| Metric / Audit Check | ValuCore Engine (Deterministic) | Generic LLM Baseline (Unverified) | Advantage |",
         "| :--- | :---: | :---: | :---: |",
         f"| **Balance Sheet Max Discrepancy** | **`{det['max_balance_sheet_error']:.6e}`** | `~{llm['max_balance_sheet_error']:.3f}` | **Exact Zero Drift ($Assets \\equiv L+E$)** |",
         f"| **6/6 Accounting Invariant Pass Rate** | **`{det['accounting_invariant_pass_rate_pct']:.1f}%` (18/18)** | `{llm['accounting_invariant_pass_rate_pct']:.1f}%` (5/18) | **+66.7% Integrity Guard** |",
@@ -280,7 +280,7 @@ def _generate_markdown_report(data: Dict[str, Any]) -> str:
 
         lines.extend([
             "",
-            f"**Regime Comparison**: MarketLens solved with **`{r_det['max_balance_sheet_error']:.6e}`** error in **`{r_det['solve_latency_ms']} ms`** vs. LLM drift of **`{r_llm['max_balance_sheet_error']:.4f}`** in **`{r_llm['solve_latency_ms']} ms`**.",
+            f"**Regime Comparison**: ValuCore solved with **`{r_det['max_balance_sheet_error']:.6e}`** error in **`{r_det['solve_latency_ms']} ms`** vs. LLM drift of **`{r_llm['max_balance_sheet_error']:.4f}`** in **`{r_llm['solve_latency_ms']} ms`**.",
             "",
         ])
 
@@ -310,7 +310,7 @@ def _generate_markdown_report(data: Dict[str, Any]) -> str:
         "The report and raw data are output to `benchmarks/BENCHMARK_REPORT.md` and `benchmarks/benchmark_results.json`.",
         "",
         "---",
-        "MarketLens Analytics &middot; Quantitative Financial Engineering & Sovereign Financial Intelligence",
+        "ValuCore &middot; Quantitative Financial Engineering & Sovereign Financial Intelligence",
     ])
 
     return "\n".join(lines)
