@@ -306,6 +306,7 @@ async def health() -> Dict[str, str]:
 # ---------------------------------------------------------------------------
 @app.get("/", response_class=FileResponse, tags=["UI"])
 @app.get("/portal", response_class=FileResponse, tags=["UI"])
+@app.get("/app", response_class=FileResponse, tags=["UI"])
 async def client_portal():
     """Serves the MarketLens Analytics client portal UI."""
     if not PORTAL_INDEX_PATH.exists():

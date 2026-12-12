@@ -112,11 +112,11 @@ def _token_is_expired(token: EmailToken) -> bool:
 def _send_token_email(request: Request, user: User, token: str, purpose: str) -> None:
     if purpose == "verify_email":
         subject = "Verify your ValuCore email"
-        link = f"{_public_base_url(request)}/?verify_email={token}"
+        link = f"{_public_base_url(request)}/app?verify_email={token}"
         body = f"Confirm your email address using this link. It expires in 24 hours:\n\n{link}\n"
     else:
         subject = "Reset your ValuCore password"
-        link = f"{_public_base_url(request)}/?reset_password={token}"
+        link = f"{_public_base_url(request)}/app?reset_password={token}"
         body = f"Reset your password using this link. It expires in 24 hours:\n\n{link}\n"
     send_email(user.email, subject, body)
 
@@ -443,7 +443,7 @@ async def google_callback(
             )
         )
     db.commit()
-    response = RedirectResponse("/", status_code=303)
+    response = RedirectResponse("/app", status_code=303)
     establish_session(request, response, user.id, user.session_version)
     return response
 

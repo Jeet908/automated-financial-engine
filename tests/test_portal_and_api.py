@@ -16,7 +16,7 @@ client = TestClient(app)
 
 def test_portal_routes():
     # GET /
-    r1 = client.get("/")
+    r1 = client.get("/app")
     assert r1.status_code == 200
     assert "text/html" in r1.headers.get("content-type", "")
     assert "ValuCore" in r1.text

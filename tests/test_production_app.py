@@ -7,7 +7,7 @@ client = TestClient(app)
 
 
 def test_production_portal_is_served():
-    response = client.get("/")
+    response = client.get("/app")
 
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
