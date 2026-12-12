@@ -222,10 +222,9 @@ export function renderPlans() {
         pricingBox.appendChild(quotaNote);
 
         if (plan.key === 'enterprise') {
-            const annualPriceText = activeCurrency === 'INR' ? '₹36,00,000 / yr' : (activeCurrency === 'EUR' ? '€42,000 / yr' : (activeCurrency === 'GBP' ? '£36,000 / yr' : '$45,000 / yr'));
             const annualNote = document.createElement('div');
             annualNote.className = 'enterprise-annual-subtext';
-            annualNote.textContent = `or ${annualPriceText} via Corporate Invoicing / PO`;
+            annualNote.textContent = 'Annual billing by invoice available';
             pricingBox.appendChild(annualNote);
         }
         card.appendChild(pricingBox);
@@ -1005,8 +1004,8 @@ export async function submitEnterpriseQuote(e) {
                 resultBox.innerHTML = `
                     <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.3); border-radius:8px; padding:var(--space-3); margin-top:var(--space-3);">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                            <span style="font-weight:700; color:var(--status-pass); font-size:var(--font-xs);">${safeQuoteId} · OFFICIAL PRO-FORMA INVOICE</span>
-                            <span style="font-family:'JetBrains Mono', monospace; font-size:var(--font-xs); color:var(--text-primary); font-weight:700;">$45,000 / yr</span>
+                            <span style="font-weight:700; color:var(--status-pass); font-size:var(--font-xs);">${safeQuoteId} · QUOTE REQUEST</span>
+                            <span style="font-family:'JetBrains Mono', monospace; font-size:var(--font-xs); color:var(--text-primary); font-weight:700;">Enterprise</span>
                         </div>
                         <div style="font-size:var(--font-xs); color:var(--text-secondary); line-height:1.5; margin-bottom:8px;">
                             Prepared for: <strong style="color:var(--text-primary);">${safeCompany}</strong> (${safeEmail})<br>
