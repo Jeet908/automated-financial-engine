@@ -60,8 +60,7 @@ def test_accounting_benchmark_runner_and_reports():
         assert r_det["audit_certificate_status"] == "PASSED"
 
     # 3. Verify physical files were generated
-    report_file = Path(__file__).resolve().parent.parent / "benchmarks" / "BENCHMARK_REPORT.md"
-    json_file = Path(__file__).resolve().parent.parent / "benchmarks" / "benchmark_results.json"
+    from benchmarks.run_benchmark import JSON_FILE as json_file, REPORT_FILE as report_file
 
     assert report_file.exists(), "BENCHMARK_REPORT.md was not generated"
     assert json_file.exists(), "benchmark_results.json was not generated"
@@ -144,22 +143,22 @@ def test_public_indices_html_pages_and_cors():
     # 1. GET /indices cleanly redirects to /
     hub_resp = client.get("/indices", follow_redirects=False)
     assert hub_resp.status_code == 307
-    assert hub_resp.headers["location"] == "/"
+    assert hub_resp.headers["location"] == "/app"
 
     # 2. GET /indices/{sector_slug} cleanly redirects to /
     detail_resp = client.get("/indices/indian-defence-it", follow_redirects=False)
     assert detail_resp.status_code == 307
-    assert detail_resp.headers["location"] == "/"
+    assert detail_resp.headers["location"] == "/app"
 
     # 3. GET /benchmarks cleanly redirects to /
     bench_resp = client.get("/benchmarks", follow_redirects=False)
     assert bench_resp.status_code == 307
-    assert bench_resp.headers["location"] == "/"
+    assert bench_resp.headers["location"] == "/app"
 
     # 4. GET /embed/indices WordPress Embed Snippet cleanly redirects to /
     embed_resp = client.get("/embed/indices", follow_redirects=False)
     assert embed_resp.status_code == 307
-    assert embed_resp.headers["location"] == "/"
+    assert embed_resp.headers["location"] == "/app"
 
     # 5. Following redirect to / loads the commercial portal with the Enterprise Audit Guarantee badge
     portal_resp = client.get("/indices", follow_redirects=True)

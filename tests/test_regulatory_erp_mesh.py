@@ -189,7 +189,7 @@ def test_erp_oauth_and_sync_api_routes():
     tenant_id = f"tenant-cb-{uuid.uuid4()}"
     res_cb = client.get(f"/api/v1/erp/zoho/callback?code=auth_code_12345&state=random_state:{tenant_id}:zoho", follow_redirects=False)
     assert res_cb.status_code == 303
-    assert res_cb.headers["location"] == "/#erps"
+    assert res_cb.headers["location"] == "/app#erps"
 
     # Verify connection was created in database
     with database.SessionLocal() as session:

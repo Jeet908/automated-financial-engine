@@ -570,12 +570,12 @@ async def create_stripe_checkout(
     success_url = _validate_redirect_url(
         payload.success_url,
         base_url,
-        f"{base_url}/?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
+        f"{base_url}/app?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
     )
     cancel_url = _validate_redirect_url(
         payload.cancel_url,
         base_url,
-        f"{base_url}/?checkout=cancel",
+        f"{base_url}/app?checkout=cancel",
     )
 
     stripe_key = os.environ.get("STRIPE_SECRET_KEY")
@@ -617,7 +617,7 @@ async def create_stripe_checkout(
             if not _sandbox_allowed():
                 raise HTTPException(status_code=502, detail="Stripe checkout is temporarily unavailable.")
             mock_id = f"cs_test_{uuid4().hex[:16]}"
-            mock_url = f"{base_url}/?mock_stripe_checkout=1&session_id={mock_id}&plan={payload.plan_key}&currency={currency}"
+            mock_url = f"{base_url}/app?mock_stripe_checkout=1&session_id={mock_id}&plan={payload.plan_key}&currency={currency}"
             return {
                 "checkout_url": mock_url,
                 "session_id": mock_id,
@@ -630,7 +630,7 @@ async def create_stripe_checkout(
     if not _sandbox_allowed():
         raise HTTPException(status_code=503, detail="Stripe checkout is not configured for production.")
     mock_id = f"cs_test_{uuid4().hex[:16]}"
-    mock_url = f"{base_url}/?mock_stripe_checkout=1&session_id={mock_id}&plan={payload.plan_key}&currency={currency}"
+    mock_url = f"{base_url}/app?mock_stripe_checkout=1&session_id={mock_id}&plan={payload.plan_key}&currency={currency}"
     return {
         "checkout_url": mock_url,
         "session_id": mock_id,
@@ -669,7 +669,7 @@ async def create_stripe_portal(
 
     if not _sandbox_allowed():
         raise HTTPException(status_code=503, detail="Stripe billing portal is not configured for this subscription.")
-    mock_url = f"{base_url}/?portal=stripe_billing_mock"
+    mock_url = f"{base_url}/app?portal=stripe_billing_mock"
     return {"portal_url": mock_url}
 
 

@@ -25,7 +25,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from financial_engine.engine import FinancialEngine
 
-BENCHMARK_DIR = Path(__file__).resolve().parent
+BENCHMARK_DIR = Path(os.environ.get("VALUCORE_BENCHMARK_DIR") or Path(__file__).resolve().parent)
 REPORT_FILE = BENCHMARK_DIR / "BENCHMARK_REPORT.md"
 JSON_FILE = BENCHMARK_DIR / "benchmark_results.json"
 

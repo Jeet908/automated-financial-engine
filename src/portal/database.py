@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 import secrets
 import threading
@@ -14,6 +15,10 @@ from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Te
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
+
+from src.runtime_config import MissingSecretError, is_production
+
+logger = logging.getLogger(__name__)
 
 try:
     from cryptography.fernet import Fernet
@@ -347,7 +352,13 @@ def init_database() -> None:
                     )
                 _database_initialized = True
             except Exception as exc:
-                # If remote PostgreSQL fails or times out, gracefully fallback to local SQLite
+                if is_production() and _engine.dialect.name != "sqlite":
+                    # Never split-brain production onto an ephemeral SQLite file: customer
+                    # records written there vanish on redeploy. Fail loudly so the platform
+                    # restarts the container and health checks surface the outage.
+                    logger.critical("Primary database unavailable at startup: %s", exc)
+                    raise
+                logger.warning("Database init failed (%s); falling back to local SQLite (non-production only).", exc)
                 fallback_path = DATA_DIR / "marketlens.sqlite3"
                 fallback_url = f"sqlite:///{fallback_path.as_posix()}"
                 try:
@@ -357,7 +368,7 @@ def init_database() -> None:
                     Base.metadata.create_all(_engine)
                     _database_initialized = True
                 except Exception:
-                    pass
+                    logger.exception("SQLite fallback initialisation also failed.")
 
 
 def database_ready() -> bool:
@@ -434,22 +445,24 @@ def _get_fernet() -> Fernet | None:
     global _WARNED_MISSING_TOKEN_KEY
     if not _FERNET_AVAILABLE:
         return None
-    key_str = os.environ.get("TOKEN_ENCRYPTION_KEY")
+    key_str = (os.environ.get("TOKEN_ENCRYPTION_KEY") or "").strip()
     if key_str:
         try:
-            return Fernet(key_str.encode() if isinstance(key_str, str) else key_str)
-        except Exception:
-            pass
-    if not _WARNED_MISSING_TOKEN_KEY and (
-        os.environ.get("APP_ENV") == "production" or os.environ.get("RAILWAY_ENVIRONMENT")
-    ):
-        _WARNED_MISSING_TOKEN_KEY = True
-        import logging
-        logging.getLogger(__name__).warning(
-            "TOKEN_ENCRYPTION_KEY is not set in production; deriving Fernet key from SESSION_SECRET."
-        )
-    # Deterministic fallback key derived from SESSION_SECRET
-    seed = (os.environ.get("SESSION_SECRET") or "marketlens_default_token_encryption_key_32bytes").encode("utf-8")
+            return Fernet(key_str.encode("utf-8"))
+        except (ValueError, TypeError) as exc:
+            # A malformed key must never silently downgrade to a weaker derived key.
+            raise MissingSecretError("TOKEN_ENCRYPTION_KEY is malformed (expected a 32-byte urlsafe base64 Fernet key).") from exc
+    session_secret = (os.environ.get("SESSION_SECRET") or "").strip()
+    if is_production():
+        if not session_secret:
+            raise MissingSecretError("TOKEN_ENCRYPTION_KEY and SESSION_SECRET are both missing in production.")
+        if not _WARNED_MISSING_TOKEN_KEY:
+            _WARNED_MISSING_TOKEN_KEY = True
+            logger.warning(
+                "TOKEN_ENCRYPTION_KEY is not set in production; deriving Fernet key from SESSION_SECRET."
+            )
+    # Deterministic fallback key derived from SESSION_SECRET (dev placeholder only outside production)
+    seed = (session_secret or "valucore-dev-only-token-key").encode("utf-8")
     derived = base64.urlsafe_b64encode(hashlib.sha256(seed).digest())
     return Fernet(derived)
 

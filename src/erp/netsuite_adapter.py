@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src.erp.base import BaseERPAdapter
+from src.runtime_config import credential
 
 
 class NetSuiteAdapter(BaseERPAdapter):
@@ -21,8 +22,8 @@ class NetSuiteAdapter(BaseERPAdapter):
     def __init__(self, config: Optional[Dict[str, Any]] = None):
         super().__init__(config)
         self.account_id = os.environ.get("NETSUITE_ACCOUNT_ID", "mock_ns_account_id")
-        self.client_id = os.environ.get("NETSUITE_CLIENT_ID", "mock_ns_client_id")
-        self.client_secret = os.environ.get("NETSUITE_CLIENT_SECRET", "mock_ns_client_secret")
+        self.client_id = credential("NETSUITE_CLIENT_ID", "mock_ns_client_id")
+        self.client_secret = credential("NETSUITE_CLIENT_SECRET", "mock_ns_client_secret")
         self.authorize_endpoint = f"https://{self.account_id.lower().replace('_', '-')}.app.netsuite.com/app/login/oauth2/authorize.nl"
         self.token_endpoint = f"https://{self.account_id.lower().replace('_', '-')}.suitetalk.api.netsuite.com/services/rest/auth/oauth2/v1/token"
         self.suiteql_endpoint = f"https://{self.account_id.lower().replace('_', '-')}.suitetalk.api.netsuite.com/services/rest/query/v1/suiteql"

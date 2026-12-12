@@ -259,6 +259,9 @@ def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
 
     org_slug = f"acme-{uuid.uuid4().hex[:6]}"
     tenant_id = f"tenant_{uuid.uuid4().hex[:8]}"
+    # Unique per run: the portal DB persists between runs, so a fixed email would already
+    # belong to an earlier run's organisation and be rejected with 403.
+    user_email = f"vp_finance_{uuid.uuid4().hex[:6]}@acme.com"
 
     import pytest
     cryptography = pytest.importorskip("cryptography")
@@ -330,7 +333,7 @@ def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
     </ds:Signature>
     <saml:Assertion ID="a1" Version="2.0" IssueInstant="2026-11-19T20:00:00Z">
         <saml:Subject>
-            <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">vp_finance@acme.com</saml:NameID>
+            <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{user_email}</saml:NameID>
         </saml:Subject>
     </saml:Assertion>
 </samlp:Response>"""
@@ -348,7 +351,7 @@ def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
 
     # Verify user provisioned under tenant with 14-day free trial
     with database.SessionLocal() as db:
-        user = db.query(User).filter(User.email == "vp_finance@acme.com").first()
+        user = db.query(User).filter(User.email == user_email).first()
         assert user is not None
         assert user.org_id == tenant_id
         assert user.email_verified is True
@@ -359,7 +362,7 @@ def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
         assert sub.status == "trialing"
 
     # 4. Domain Whitelist Rejection (must use a distinct assertion ID so replay check doesn't trigger 401)
-    unauth_xml = saml_response_xml.replace("vp_finance@acme.com", "attacker@evilcorp.com").replace(
+    unauth_xml = saml_response_xml.replace(user_email, "attacker@evilcorp.com").replace(
         resp_id_1, f"s2{uuid.uuid4().hex}"
     )
     encoded_unauth = base64.b64encode(unauth_xml.encode("utf-8")).decode("utf-8")

@@ -219,7 +219,7 @@ def erp_oauth_callback(
     db.commit()
     logger.info("Successfully established encrypted read-only ERP connection (%s) for tenant %s.", prov_key, tenant_id)
 
-    return RedirectResponse(url="/#erps", status_code=303)
+    return RedirectResponse(url="/app#erps", status_code=303)
 
 
 @router.post("/{connection_id}/sync")

@@ -311,6 +311,6 @@ async def saml_assertion_consumer_service(
     db.commit()
 
     # 6. Establish session and redirect to portal dashboard
-    response = RedirectResponse("/", status_code=303)
+    response = RedirectResponse("/app", status_code=303)
     establish_session(request, response, user.id, user.session_version)
     return response

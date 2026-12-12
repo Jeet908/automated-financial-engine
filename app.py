@@ -86,7 +86,7 @@ async def security_headers(request: Request, call_next):
         "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com; "
         "img-src 'self' data: https://*.razorpay.com https://*.stripe.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
     )
-    if request.url.path == "/" or request.url.path.startswith("/static/") or request.url.path.startswith("/api/"):
+    if request.url.path in ("/", "/app") or request.url.path.startswith("/static/") or request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -202,12 +202,29 @@ except Exception:
     pass
 
 
+def _read_page(filename: str) -> str:
+    page = PROJECT_ROOT / "src" / "portal" / filename
+    if not page.is_file():
+        raise HTTPException(status_code=500, detail=f"{filename} is missing from the deployment image.")
+    return page.read_text(encoding="utf-8")
+
+
+# Links issued before the landing page existed (email verification, password reset,
+# checkout returns) point at "/?..."; keep them working by forwarding to the app.
+_LEGACY_APP_QUERY_KEYS = frozenset({"verify_email", "reset_password", "checkout", "mock_stripe_checkout", "portal", "session_id"})
+
+
 @app.get("/", response_class=HTMLResponse)
+async def serve_landing(request: Request):
+    """Public marketing page; the product itself lives at /app."""
+    if _LEGACY_APP_QUERY_KEYS.intersection(request.query_params.keys()):
+        return RedirectResponse(url=f"/app?{request.url.query}", status_code=307)
+    return _read_page("landing.html")
+
+
+@app.get("/app", response_class=HTMLResponse)
 async def serve_portal():
-    portal_html = PROJECT_ROOT / "src" / "portal" / "index.html"
-    if not portal_html.is_file():
-        raise HTTPException(status_code=500, detail="Portal entry page is missing from the deployment image.")
-    return portal_html.read_text(encoding="utf-8")
+    return _read_page("index.html")
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -236,6 +253,7 @@ async def serve_sitemap_xml(request: Request):
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         f"  <url><loc>{base}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>\n"
+        f"  <url><loc>{base}/app</loc><changefreq>daily</changefreq><priority>0.8</priority></url>\n"
         f"  <url><loc>{base}/terms</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>\n"
         f"  <url><loc>{base}/privacy</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>\n"
         "</urlset>\n"
@@ -249,7 +267,7 @@ async def serve_sitemap_xml(request: Request):
 @app.get("/embed/{rest_of_path:path}")
 async def redirect_unfinished_routes():
     """Cleanly redirects legacy or unfinished public SEO/embed routes to the commercial portal."""
-    return RedirectResponse(url="/", status_code=307)
+    return RedirectResponse(url="/app", status_code=307)
 
 
 @app.get("/api/v1/health")

@@ -128,7 +128,7 @@ class TestGate5_LiveAPI:
             assert r_health.json()["status"] == "ok"
 
             # 2. Web Dropzone UI check
-            r_ui = client.get("/")
+            r_ui = client.get("/app")
             assert r_ui.status_code == 200
             assert "Make the numbers easier to act on." in r_ui.text
 
