@@ -237,7 +237,7 @@ export async function triggerLiveScrape() {
             : `Discovering a benchmark company in ${domain}`;
     }
     const progMsg = document.getElementById('progress-message');
-    if (progMsg) progMsg.textContent = 'Submitting an institutional valuation job.';
+    if (progMsg) progMsg.textContent = 'Starting your valuation.';
     setStep(1);
 
     try {
@@ -1109,8 +1109,8 @@ export function renderQuantReview(data) {
     if (!anomalies.length) {
         container.innerHTML = `
             <div class="bento-cell" style="padding:var(--space-4); border-radius:10px; border-left:3px solid var(--status-pass);">
-                <div style="font-weight:700; color:var(--text-primary); font-size:var(--font-base); margin-bottom:var(--space-1);">✓ Institutional Guardrails Passed</div>
-                <div style="font-size:var(--font-sm); color:var(--text-secondary); line-height:1.45;">WACC, Terminal Value concentration, Perpetuity spread, and Working Capital days are within institutional thresholds.</div>
+                <div style="font-weight:700; color:var(--text-primary); font-size:var(--font-base); margin-bottom:var(--space-1);">✓ Sanity checks passed</div>
+                <div style="font-size:var(--font-sm); color:var(--text-secondary); line-height:1.45;">WACC, Terminal Value concentration, Perpetuity spread, and Working Capital days are within normal ranges.</div>
             </div>
         `;
     } else {
@@ -1311,7 +1311,7 @@ export function initValuation() {
             statusLabel.textContent = targetLabel ? `Target: ${targetLabel}` : 'Random Global Benchmark';
         }
         if (triggerNow) {
-            showToast(badgeLabel ? `Running institutional valuation for ${badgeLabel}...` : 'Discovering benchmark company...', 'info');
+            showToast(badgeLabel ? `Running valuation for ${badgeLabel}...` : 'Discovering benchmark company...', 'info');
             triggerLiveScrape();
         }
     }
@@ -1649,7 +1649,7 @@ export function initValuation() {
                 submitBtn.disabled = true;
                 submitBtn.textContent = 'Activating Free Trial...';
             }
-            if (feedback) feedback.textContent = 'Setting up your institutional access...';
+            if (feedback) feedback.textContent = 'Setting up your account...';
 
             try {
                 const res = await apiRequest('/api/v1/auth/trial/guest-activate', {

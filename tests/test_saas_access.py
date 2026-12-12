@@ -199,8 +199,8 @@ def test_public_plans_and_health_are_non_sensitive(client):
     plans = client.get("/api/v1/billing/plans")
     assert plans.status_code == 200
     by_key = {plan["key"]: plan for plan in plans.json()["plans"]}
-    assert by_key["pro"]["price_paise"] == 3999900
-    assert by_key["business"]["monthly_valuations"] == 100
+    assert by_key["pro"]["price_paise"] == 499900
+    assert by_key["business"]["monthly_valuations"] == 60
 
     health = client.get("/api/v1/health")
     assert health.status_code == 200
