@@ -50,7 +50,8 @@ def test_report_states_engine_figures_and_leaves_valuer_fields_open():
     text = _text(build_word_report(RESULT))
 
     assert "Kaveri Foods Pvt Ltd" in text
-    assert "INR 4,820.50" in text  # equity value
+    assert "INR 4,820.50 Cr" in text  # equity value, in crore like the app
+    assert "INR 5,200.00 Cr" in text  # enterprise value
     assert "13.40%" in text  # WACC
     assert "INR 150.00" in text  # value per share
     assert "25.00% above market" in text
@@ -69,6 +70,13 @@ def test_report_handles_missing_market_price_and_range():
     assert "Unlisted Co" in text
     assert "above market" not in text and "below market" not in text
     assert "Range of value" not in text
+
+
+def test_non_inr_values_are_in_billions_unless_unit_given():
+    usd = build_word_report({"company": {"name": "Apple", "currency": "USD", "enterprise_value": 2252.53}})
+    assert "USD 2,252.53 B" in _text(usd)
+    explicit = build_word_report({"company": {"name": "X", "currency": "USD", "unit": "M", "equity_value": 12.0}})
+    assert "USD 12.00 M" in _text(explicit)
 
 
 def test_filename_is_safe():

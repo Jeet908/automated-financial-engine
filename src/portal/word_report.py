@@ -136,12 +136,21 @@ def _methodology(doc: Document, company: Mapping[str, Any]) -> None:
     _fill_in(paragraph, "to be completed by the valuer")
 
 
+def aggregate_unit(company: Mapping[str, Any]) -> str:
+    """Unit for enterprise and equity value, matching the app: crore for INR, billion otherwise."""
+    explicit = company.get("unit")
+    if explicit:
+        return str(explicit)
+    return "Cr" if str(company.get("currency") or "").upper() == "INR" else "B"
+
+
 def _conclusion(doc: Document, company: Mapping[str, Any]) -> None:
     currency = str(company.get("currency") or "")
+    unit_suffix = f" {aggregate_unit(company)}"
     _heading(doc, "4. Summary of value")
     rows = [
-        ("Enterprise value", _money(company.get("enterprise_value"), currency)),
-        ("Equity value", _money(company.get("equity_value"), currency)),
+        ("Enterprise value", _money(company.get("enterprise_value"), currency, unit_suffix)),
+        ("Equity value", _money(company.get("equity_value"), currency, unit_suffix)),
         ("Discount rate (WACC)", _pct(company.get("wacc"))),
     ]
     per_share = _num(company.get("fair_value_per_share"))
