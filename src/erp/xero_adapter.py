@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src.erp.base import BaseERPAdapter
+from src.runtime_config import credential
 
 
 class XeroAdapter(BaseERPAdapter):
@@ -21,8 +22,8 @@ class XeroAdapter(BaseERPAdapter):
 
     def __init__(self, config: Optional[Dict[str, Any]] = None):
         super().__init__(config)
-        self.client_id = os.environ.get("XERO_CLIENT_ID", "mock_xero_client_id")
-        self.client_secret = os.environ.get("XERO_CLIENT_SECRET", "mock_xero_client_secret")
+        self.client_id = credential("XERO_CLIENT_ID", "mock_xero_client_id")
+        self.client_secret = credential("XERO_CLIENT_SECRET", "mock_xero_client_secret")
         self.authorize_endpoint = "https://login.xero.com/identity/connect/authorize"
         self.token_endpoint = "https://identity.xero.com/connect/token"
         self.api_base = "https://api.xero.com/api.xro/2.0"

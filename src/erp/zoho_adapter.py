@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src.erp.base import BaseERPAdapter
+from src.runtime_config import credential
 
 
 class ZohoBooksAdapter(BaseERPAdapter):
@@ -24,8 +25,8 @@ class ZohoBooksAdapter(BaseERPAdapter):
         self.dc = (self.config.get("dc") or os.environ.get("ZOHO_DC", "in")).lower()
         if self.dc not in {"in", "com", "eu"}:
             self.dc = "in"
-        self.client_id = os.environ.get("ZOHO_CLIENT_ID", "mock_zoho_client_id")
-        self.client_secret = os.environ.get("ZOHO_CLIENT_SECRET", "mock_zoho_client_secret")
+        self.client_id = credential("ZOHO_CLIENT_ID", "mock_zoho_client_id")
+        self.client_secret = credential("ZOHO_CLIENT_SECRET", "mock_zoho_client_secret")
         self.authorize_endpoint = f"https://accounts.zoho.{self.dc}/oauth/v2/auth"
         self.token_endpoint = f"https://accounts.zoho.{self.dc}/oauth/v2/token"
         self.api_base = f"https://books.zoho.{self.dc}/api/v3"

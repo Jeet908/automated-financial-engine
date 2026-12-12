@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src.erp.base import BaseERPAdapter
+from src.runtime_config import credential
 
 
 class QuickBooksAdapter(BaseERPAdapter):
@@ -21,8 +22,8 @@ class QuickBooksAdapter(BaseERPAdapter):
 
     def __init__(self, config: Optional[Dict[str, Any]] = None):
         super().__init__(config)
-        self.client_id = os.environ.get("QBO_CLIENT_ID", "mock_qbo_client_id")
-        self.client_secret = os.environ.get("QBO_CLIENT_SECRET", "mock_qbo_client_secret")
+        self.client_id = credential("QBO_CLIENT_ID", "mock_qbo_client_id")
+        self.client_secret = credential("QBO_CLIENT_SECRET", "mock_qbo_client_secret")
         self.authorize_endpoint = "https://appcenter.intuit.com/connect/oauth2"
         self.token_endpoint = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer"
         self.api_base = "https://quickbooks.api.intuit.com/v3/company"

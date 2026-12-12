@@ -186,7 +186,7 @@ def live_scrape(
             try:
                 request.session["guest_run_used"] = True
             except Exception:
-                pass
+                logger.warning("Could not mark guest run in session; cookie flag still applied.", exc_info=True)
             response.set_cookie(
                 "marketlens_guest_run",
                 "1",
@@ -221,7 +221,7 @@ def live_scrape(
             try:
                 db.rollback()
             except Exception:
-                pass
+                logger.exception("Database rollback failed after usage-event error.")
 
         # Celery dispatch with non-blocking fallback
         use_celery = (
@@ -249,7 +249,7 @@ def live_scrape(
         try:
             db.rollback()
         except Exception:
-            pass
+            logger.exception("Database rollback failed after valuation error.")
         _is_prod = (
             os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
             or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
@@ -360,7 +360,7 @@ async def generate_pack(
             try:
                 request.session["guest_run_used"] = True
             except Exception:
-                pass
+                logger.warning("Could not mark guest run in session; cookie flag still applied.", exc_info=True)
             response.set_cookie(
                 "marketlens_guest_run",
                 "1",
@@ -395,7 +395,7 @@ async def generate_pack(
             try:
                 db.rollback()
             except Exception:
-                pass
+                logger.exception("Database rollback failed after usage-event error.")
 
         input_path = workspace / "client_inbox" / f"source{extension}"
         input_path.parent.mkdir(parents=True, exist_ok=True)
@@ -447,7 +447,7 @@ async def generate_pack(
         try:
             db.rollback()
         except Exception:
-            pass
+            logger.exception("Database rollback failed after valuation error.")
         raise HTTPException(status_code=500, detail="Upload valuation pipeline initialization error.")
 
 

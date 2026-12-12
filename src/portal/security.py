@@ -9,6 +9,8 @@ from pathlib import Path
 
 from fastapi import HTTPException, Request, Response
 
+from src.runtime_config import MissingSecretError, is_production
+
 from .database import DATA_DIR
 
 logger = logging.getLogger(__name__)
@@ -26,6 +28,11 @@ def load_session_secret() -> str:
         if len(configured) < 32:
             return hashlib.sha256(configured.encode("utf-8")).hexdigest()
         return configured
+
+    if is_production():
+        # A per-container disk secret silently logs everyone out on each redeploy
+        # and breaks multi-replica deployments, so production must configure it.
+        raise MissingSecretError("SESSION_SECRET must be set in production.")
 
     secret_path = DATA_DIR / "session_secret"
     try:

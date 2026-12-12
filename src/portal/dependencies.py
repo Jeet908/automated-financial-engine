@@ -39,7 +39,7 @@ def _allow_guest_ip(client_ip: str, limit: int = 5, window_sec: int = 3600) -> b
             _, _, count, _ = pipe.execute()
             return int(count) <= limit
         except Exception:
-            pass
+            logger.warning("Redis rate limiter unavailable; using in-process limiter.", exc_info=True)
     with _RATE_LIMIT_LOCK:
         hits = [ts for ts in _RATE_LIMIT_WINDOWS.get(key, []) if now - ts < window_sec]
         if len(hits) >= limit:
@@ -281,7 +281,7 @@ def authenticate_request(
             try:
                 db.rollback()
             except Exception:
-                pass
+                logger.exception("Database rollback failed while creating guest session.")
             alt_id = f"guest_{secrets.token_hex(12)}"
             guest_user = User(
                 id=alt_id,
@@ -300,7 +300,7 @@ def authenticate_request(
                 try:
                     db.rollback()
                 except Exception:
-                    pass
+                    logger.exception("Database rollback failed while creating guest session.")
                 raise HTTPException(status_code=503, detail="Guest session unavailable. Please sign in or try again.") from db_exc
 
         guest_user.tenant_id = guest_id
