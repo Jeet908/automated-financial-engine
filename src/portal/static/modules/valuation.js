@@ -486,7 +486,7 @@ export function renderLiveDashboard(data) {
     if (valFairPrice) valFairPrice.textContent = isPrivateBenchmark ? 'EV Only' : `${symbol}${value.toFixed(2)}`;
     if (valMarketComp) valMarketComp.textContent = isPrivateBenchmark
         ? 'Private Partnership Benchmark (No Public Share Price)'
-        : `Market Price: ${symbol}${market.toFixed(2)} (${upside >= 0 ? '+' : ''}${upside.toFixed(2)}% modeled upside)`;
+        : `Market Price: ${symbol}${market.toFixed(2)} (${upside >= 0 ? '+' : ''}${upside.toFixed(2)}% modeled ${upside >= 0 ? 'upside' : 'downside'})`;
 
     if (isBankFi) {
         const roePct = bankVal && (bankVal.roe_pct ?? (bankVal.roe != null ? (Number(bankVal.roe) <= 1 ? Number(bankVal.roe) * 100 : Number(bankVal.roe)) : null));
