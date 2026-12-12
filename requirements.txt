@@ -45,3 +45,6 @@ PyMuPDF>=1.23.0
 # Testing & Verification
 pytest>=7.0.0
 pytest-cov>=4.0.0
+
+# SAML SSO signature verification (required: SSO fails closed without it)
+signxml>=4.0.0

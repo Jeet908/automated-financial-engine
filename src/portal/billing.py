@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+from src.runtime_config import is_production
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
@@ -51,8 +52,7 @@ class CheckoutVerification(BaseModel):
 
 
 def _is_production() -> bool:
-    app_env = os.environ.get("APP_ENV", "").strip().lower()
-    return app_env in {"production", "prod"} or bool(os.environ.get("RAILWAY_ENVIRONMENT", "").strip())
+    return is_production()
 
 
 def _sandbox_allowed() -> bool:
@@ -307,7 +307,7 @@ async def create_checkout(
     return {
         "key_id": os.environ["RAZORPAY_KEY_ID"],
         "subscription_id": provider_id,
-        "name": "MarketLens Analytics",
+        "name": "ValuCore",
         "description": f"{plan['name']} monthly subscription",
         "plan_key": payload.plan_key,
         "amount_paise": plan["price_paise"],

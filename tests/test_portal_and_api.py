@@ -94,10 +94,10 @@ def test_wordpress_embed_html():
     embed_path = Path("src/portal/wordpress_saaslauncher_embed.html")
     assert embed_path.exists()
     content = embed_path.read_text(encoding="utf-8")
-    assert "MarketLens" in content
+    assert "ValuCore" in content
     assert "/api/v1/model/generate-pack" in content
-    assert "app.marketlensanalytics.in" in content
-    assert "www.marketlensanalytics.in" in content
+    assert "valucore.onrender.com" in content
+    assert "valucore.onrender.com" in content
 
 if __name__ == "__main__":
     test_portal_routes()

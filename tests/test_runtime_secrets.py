@@ -99,3 +99,59 @@ def test_production_never_falls_back_to_sqlite(prod, monkeypatch):
     monkeypatch.setattr(database.Base.metadata, "create_all", boom)
     with pytest.raises(ConnectionError):
         database.init_database()
+
+
+@pytest.mark.parametrize("marker", ["RENDER", "KOYEB_APP_NAME", "FLY_APP_NAME", "SPACE_ID", "RAILWAY_ENVIRONMENT"])
+def test_free_hosting_platforms_switch_on_production_mode(monkeypatch, marker):
+    # Forgetting APP_ENV on a new host must not leave production safeguards off.
+    from src.runtime_config import PLATFORM_MARKERS
+
+    monkeypatch.delenv("APP_ENV", raising=False)
+    for name in PLATFORM_MARKERS:
+        monkeypatch.delenv(name, raising=False)
+    assert is_production() is False
+    monkeypatch.setenv(marker, "true")
+    assert is_production() is True
+
+
+def test_forged_saml_signature_is_rejected_outside_production(monkeypatch):
+    # Previously a dev-only fallback accepted any 64-byte "signature" when not in production.
+    from src.portal.saml_sso import _verify_saml_signature
+    from src.runtime_config import PLATFORM_MARKERS
+
+    monkeypatch.setenv("APP_ENV", "development")
+    for name in PLATFORM_MARKERS:
+        monkeypatch.delenv(name, raising=False)
+    forged = (
+        b'<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">'
+        b'<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignatureValue>'
+        + b"eHh4" * 40
+        + b"</ds:SignatureValue></ds:Signature></samlp:Response>"
+    )
+    assert _verify_saml_signature(forged, "not-a-cert") is False
+
+
+def test_public_url_and_cloudflare_client_ip(monkeypatch):
+    from src.runtime_config import DEFAULT_PUBLIC_URL, client_ip, public_app_url
+
+    monkeypatch.delenv("PUBLIC_APP_URL", raising=False)
+    assert public_app_url() == DEFAULT_PUBLIC_URL
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://valucore.dpdns.org/")
+    assert public_app_url() == "https://valucore.dpdns.org"
+
+    headers = {"cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9, 10.0.0.1"}
+    monkeypatch.delenv("TRUST_CLOUDFLARE", raising=False)
+    assert client_ip(headers, "fallback") == "9.9.9.9"  # forged CF header ignored
+    monkeypatch.setenv("TRUST_CLOUDFLARE", "1")
+    assert client_ip(headers, "fallback") == "1.2.3.4"
+    assert client_ip({}, "fallback") == "fallback"
+
+
+def test_pages_follow_configured_domain(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import app
+
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://valucore.dpdns.org")
+    html = TestClient(app).get("/app").text
+    assert "https://valucore.dpdns.org/" in html
+    assert "valucore.onrender.com" not in html

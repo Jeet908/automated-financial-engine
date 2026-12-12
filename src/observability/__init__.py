@@ -1,5 +1,5 @@
 """
-Observability package for MarketLens financial engine.
+Observability package for ValuCore financial engine.
 """
 
 from src.observability.telemetry import (

@@ -9,10 +9,10 @@ from src.gtm.gtm_agents import DEFAULT_QUEUE_PATH, run_gtm_pipeline
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run MarketLens 4-Agent GTM Pipeline")
+    parser = argparse.ArgumentParser(description="Run ValuCore 4-Agent GTM Pipeline")
     parser.add_argument("--targets", type=Path, default=None, help="Optional JSON file of TargetFirm objects with contact_email")
     parser.add_argument("--send", action="store_true", help="Dispatch emails via configured SMTP (default is dry-run)")
-    parser.add_argument("--app-url", default="https://automated-financial-engine-production.up.railway.app")
+    parser.add_argument("--app-url", default="https://valucore.onrender.com")
     args = parser.parse_args()
 
     result = run_gtm_pipeline(

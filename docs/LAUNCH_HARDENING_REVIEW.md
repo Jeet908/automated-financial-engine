@@ -27,3 +27,28 @@ Ship to staging first. These changes make production fail loudly instead of degr
 - ~25 swallowed exceptions remain outside the portal (ingestion, telemetry, datalake).
 - Dependencies unpinned; client spreadsheets still committed; `print()` in library code.
 - Coverage still thin for SAML (21%), mailer (24%), ingestion API (35%).
+
+## Security audit (2026-12-12)
+The tools were chosen by GitHub adoption and fit for a Python service:
+- **Semgrep** (18k stars), with the OWASP Top 10, secrets and Python rule packs.
+- **Bandit** (8k stars), PyCQA's Python static analyser.
+- **pip-audit** (PyPA), which checks dependencies against known CVEs.
+
+Gitleaks and Trivy are standalone binaries and were not downloaded in this pass.
+
+**Fixed**
+- **CRITICAL: SAML login bypass.**
+  - Outside production, SAML accepted any response that contained 64 or more bytes of fake "signature". Anyone could sign in as any user of an SSO organisation.
+  - On a new host where `APP_ENV` was forgotten, that applied to the live site too.
+  - The fallback is removed. Verification now always uses `signxml` (added to `requirements.txt`) and fails closed.
+  - Identity is read only from the signed XML, which blocks XML signature wrapping.
+  - The tests now sign real responses, and check that replayed, tampered, forged and wrong-domain responses are refused.
+- **HIGH: production detection.** It was copied into 10 places and only recognised Railway. It is now one helper, `src/runtime_config.is_production`, which also recognises Render, Koyeb, Fly and Hugging Face. Secure cookies, masked errors and hidden docs can no longer silently switch off after a host move.
+- **MEDIUM: trusted origins the project does not own.** CORS trusted `marketlensanalytics.in` and `valucore.ai`, and nobody here owns those domains. Whoever registers them would become a trusted origin. They are replaced by `valucore.onrender.com`.
+
+**Reviewed, no action:**
+- Bandit B104 (binding to `0.0.0.0` is required in a container).
+- B310 (fixed HTTPS LLM endpoints).
+- B314 (stdlib XML after a DTD rejection).
+- Semgrep hits on the internal SQLite `PRAGMA` (built from ORM metadata) and a log line that contains no secret.
+- pip-audit found no known CVEs.

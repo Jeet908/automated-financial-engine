@@ -225,7 +225,7 @@ def save_to_excel(data: dict, output_path: str):
 
 
 def main():
-    edgar.set_identity("MarketLens Analytics quantitative@marketlensanalytics.in")
+    edgar.set_identity(os.environ.get("EDGAR_IDENTITY", "ValuCore research contact@example.com"))
 
     companies = [
         # 1 & 2: Indian Mid-Caps (Ind AS, INR Crores, Divisor 1e7)

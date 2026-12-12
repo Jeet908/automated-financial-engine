@@ -364,7 +364,7 @@ function initLenisAndGSAP() {
                 window.gsap.ticker.lagSmoothing(0);
             }
         } catch (lenisErr) {
-            console.warn('[MarketLens Portal] Lenis initialization notice:', lenisErr);
+            console.warn('[ValuCore Portal] Lenis initialization notice:', lenisErr);
         }
     }
 
@@ -529,27 +529,27 @@ function initLenisAndGSAP() {
                 });
             }
         } catch (gsapErr) {
-            console.warn('[MarketLens Portal] GSAP animation notice:', gsapErr);
+            console.warn('[ValuCore Portal] GSAP animation notice:', gsapErr);
         }
     }
 }
 
 async function bootstrap() {
     // 1. Initialize component controllers and listeners with independent fail-safes
-    try { initAuth(); } catch (err) { console.error('[MarketLens Portal] initAuth error:', err); }
-    try { initValuation(); } catch (err) { console.error('[MarketLens Portal] initValuation error:', err); }
-    try { initBilling(); } catch (err) { console.error('[MarketLens Portal] initBilling error:', err); }
-    try { initCharts(null); } catch (err) { console.error('[MarketLens Portal] initCharts error:', err); }
-    try { wireInteractiveElements(); } catch (err) { console.error('[MarketLens Portal] wireInteractiveElements error:', err); }
-    try { initGlassSpotlight(); } catch (err) { console.error('[MarketLens Portal] initGlassSpotlight error:', err); }
-    try { initLenisAndGSAP(); } catch (err) { console.error('[MarketLens Portal] initLenisAndGSAP error:', err); }
+    try { initAuth(); } catch (err) { console.error('[ValuCore Portal] initAuth error:', err); }
+    try { initValuation(); } catch (err) { console.error('[ValuCore Portal] initValuation error:', err); }
+    try { initBilling(); } catch (err) { console.error('[ValuCore Portal] initBilling error:', err); }
+    try { initCharts(null); } catch (err) { console.error('[ValuCore Portal] initCharts error:', err); }
+    try { wireInteractiveElements(); } catch (err) { console.error('[ValuCore Portal] wireInteractiveElements error:', err); }
+    try { initGlassSpotlight(); } catch (err) { console.error('[ValuCore Portal] initGlassSpotlight error:', err); }
+    try { initLenisAndGSAP(); } catch (err) { console.error('[ValuCore Portal] initLenisAndGSAP error:', err); }
 
     // 2. Set default UI states
     try {
         setAuthMode('register');
         setAccess(null);
     } catch (err) {
-        console.error('[MarketLens Portal] Default state error:', err);
+        console.error('[ValuCore Portal] Default state error:', err);
     }
 
     // 3. Parallel fetch core portal features and session, then auth-only panels
@@ -573,7 +573,7 @@ async function bootstrap() {
             ]);
         }
     } catch (err) {
-        console.error('[MarketLens Portal] Bootstrap initialization notice:', err);
+        console.error('[ValuCore Portal] Bootstrap initialization notice:', err);
     }
 
     console.log('[ValuCore] Terminal interactive controllers armed and ready.');

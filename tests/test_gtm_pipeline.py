@@ -21,7 +21,7 @@ def test_gtm_4_agent_pipeline_dry_run_and_idempotent_dispatch(tmp_path: Path, mo
     assert proof["audit_passed"] is True
     assert proof["max_discrepancy"] == "0.000000e+00"
 
-    messages = OutreachComposerAgent().compose(firms, proof, "https://www.marketlensanalytics.in")
+    messages = OutreachComposerAgent().compose(firms, proof, "https://valucore.onrender.com")
     assert len(messages) == 5
     assert "0.000000e+00" in messages[0]["subject"]
 

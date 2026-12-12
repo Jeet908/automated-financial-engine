@@ -1,5 +1,5 @@
 """
-Mesh package for MarketLens financial engine.
+Mesh package for ValuCore financial engine.
 """
 
 from src.mesh.regulatory_mesh import (

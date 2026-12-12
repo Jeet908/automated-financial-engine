@@ -314,38 +314,43 @@ def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
     assert "acme.okta.com" in login_resp.headers["location"]
     assert "SAMLRequest=" in login_resp.headers["location"]
 
-    # 3. SAML ACS assertion processing
-    # Create valid SAML Response XML payload with ds:Signature
-    resp_id_1 = f"s2{uuid.uuid4().hex}"
-    dummy_sig = base64.b64encode(b"x" * 128).decode("utf-8")
-    saml_response_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
+    # 3. SAML ACS assertion processing with a real IdP-signed XML signature
+    from lxml import etree
+    from signxml import XMLSigner
+
+    key_pem = private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+
+    def _response_xml(email: str, resp_id: str) -> str:
+        return f"""<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"
     xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
-    xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
-    ID="{resp_id_1}"
-    Version="2.0"
-    IssueInstant="2026-11-19T20:00:00Z">
+    ID="{resp_id}" Version="2.0" IssueInstant="2026-11-19T20:00:00Z">
     <samlp:Status>
         <samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>
     </samlp:Status>
-    <ds:Signature>
-        <ds:SignatureValue>{dummy_sig}</ds:SignatureValue>
-    </ds:Signature>
     <saml:Assertion ID="a1" Version="2.0" IssueInstant="2026-11-19T20:00:00Z">
         <saml:Subject>
-            <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{user_email}</saml:NameID>
+            <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{email}</saml:NameID>
         </saml:Subject>
     </saml:Assertion>
 </samlp:Response>"""
 
-    encoded_xml = base64.b64encode(saml_response_xml.encode("utf-8")).decode("utf-8")
+    def _signed(email: str) -> bytes:
+        doc = etree.fromstring(_response_xml(email, f"s2{uuid.uuid4().hex}").encode("utf-8"))
+        return etree.tostring(XMLSigner().sign(doc, key=key_pem, cert=cert_pem))
 
-    # Post ACS assertion
-    acs_resp = client.post(
-        f"/api/v1/auth/saml/{org_slug}/acs",
-        data={"SAMLResponse": encoded_xml, "RelayState": org_slug},
-        follow_redirects=False,
-    )
+    def _post(xml_bytes: bytes):
+        return client.post(
+            f"/api/v1/auth/saml/{org_slug}/acs",
+            data={"SAMLResponse": base64.b64encode(xml_bytes).decode("utf-8"), "RelayState": org_slug},
+            follow_redirects=False,
+        )
+
+    signed_ok = _signed(user_email)
+    acs_resp = _post(signed_ok)
     assert acs_resp.status_code == 303
     assert "marketlens_session" in acs_resp.cookies or "session" in str(acs_resp.headers)
 
@@ -361,17 +366,26 @@ def test_enterprise_saml_sso_flow_and_provisioning(monkeypatch):
         assert sub.plan_key == "free_trial"
         assert sub.status == "trialing"
 
-    # 4. Domain Whitelist Rejection (must use a distinct assertion ID so replay check doesn't trigger 401)
-    unauth_xml = saml_response_xml.replace(user_email, "attacker@evilcorp.com").replace(
-        resp_id_1, f"s2{uuid.uuid4().hex}"
-    )
-    encoded_unauth = base64.b64encode(unauth_xml.encode("utf-8")).decode("utf-8")
-    unauth_resp = client.post(
-        f"/api/v1/auth/saml/{org_slug}/acs",
-        data={"SAMLResponse": encoded_unauth, "RelayState": org_slug},
-    )
-    assert unauth_resp.status_code == 403
+    # 4. Replaying the same signed response is rejected
+    assert _post(signed_ok).status_code == 401
 
+    # 5. Domain whitelist: a correctly signed response for a foreign domain is refused
+    assert _post(_signed("attacker@evilcorp.com")).status_code == 403
+
+    # 6. Tampering: editing the email after signing breaks the signature
+    victim = f"ceo_{uuid.uuid4().hex[:6]}@acme.com"
+    tampered = _signed(f"other_{uuid.uuid4().hex[:6]}@acme.com").replace(b"other_", b"ceo_x_")
+    assert _post(tampered).status_code == 401
+
+    # 7. Forged: a structurally valid but fake signature is never accepted
+    forged = _response_xml(victim, f"s2{uuid.uuid4().hex}").replace(
+        "<saml:Assertion",
+        '<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignatureValue>'
+        + base64.b64encode(b"x" * 128).decode() + "</ds:SignatureValue></ds:Signature><saml:Assertion",
+    )
+    assert _post(forged.encode("utf-8")).status_code == 401
+    with database.SessionLocal() as db:
+        assert db.query(User).filter(User.email == victim).first() is None
 
 def test_frictionless_guest_1_valuation_and_401_limit(monkeypatch):
     """

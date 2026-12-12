@@ -1,0 +1,36 @@
+# Render Blueprint: free hosting at https://valucore.onrender.com
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repo.
+# The service name "valucore" becomes the subdomain, so keep it unchanged.
+services:
+  - type: web
+    name: valucore
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PUBLIC_APP_URL
+        value: https://valucore.onrender.com
+      - key: ALLOWED_HOSTS
+        value: valucore.onrender.com
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://valucore.onrender.com
+      # Free instances have 512 MB RAM: one worker avoids out-of-memory restarts.
+      - key: WEB_CONCURRENCY
+        value: "1"
+      # Free instances have no persistent disk; job workspaces are scratch only.
+      - key: MARKETLENS_DATA_DIR
+        value: /tmp/valucore
+      # Render generates a strong random value once and keeps it across deploys.
+      - key: SESSION_SECRET
+        generateValue: true
+      # Set by hand in the dashboard (never committed):
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_API_TOKEN
+        sync: false

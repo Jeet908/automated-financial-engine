@@ -18,6 +18,12 @@ from src.ingestion.live_web_scraper import DOMAIN_CATALOG
 from src.portal import api_keys, auth, billing, datalake_routes, diagnostics_routes, erp_routes, index_routes, jobs, saml_sso
 from src.portal.database import database_ready, get_storage_backend, init_database, utc_now
 from src.portal.mailer import email_delivery_configured
+from src.runtime_config import (
+    DEFAULT_PUBLIC_URL,
+    is_production as runtime_is_production,
+    on_managed_platform,
+    public_app_url,
+)
 from src.portal.security import SESSION_COOKIE, load_session_secret
 from src.observability.telemetry import sla_tracker
 from src.observability.security_watchdog import start_security_watchdog_daemon, watchdog
@@ -26,10 +32,7 @@ from src.workers.celery_app import check_redis_connectivity
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
-is_production = (
-    os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
-    or bool(os.environ.get("RAILWAY_ENVIRONMENT", "").strip())
-)
+is_production = runtime_is_production()
 
 app = FastAPI(
     title="ValuCore",
@@ -50,11 +53,11 @@ for h in raw_allowed.split(","):
     if clean:
         allowed_hosts.append(clean)
 
-# In Railway environments or when wildcard is specified, allow Railway's edge router to handle host routing
-if "*" in allowed_hosts or not allowed_hosts or bool(os.environ.get("RAILWAY_ENVIRONMENT")):
+# On a managed host (Railway, Render, ...) or with a wildcard, the platform edge router handles host routing
+if "*" in allowed_hosts or not allowed_hosts or on_managed_platform():
     allowed_hosts = ["*"]
 else:
-    for default_h in ["localhost", "127.0.0.1", "testserver", "*.up.railway.app", "*.railway.app", "*.railway.internal"]:
+    for default_h in ["localhost", "127.0.0.1", "testserver", "*.up.railway.app", "*.railway.app", "*.railway.internal", "*.onrender.com"]:
         if default_h not in allowed_hosts:
             allowed_hosts.append(default_h)
 
@@ -159,17 +162,9 @@ if not _static_mounted:
 async def public_api_cors_middleware(request: Request, call_next):
     if request.url.path.startswith("/api/v1/public/"):
         origin = request.headers.get("origin")
-        allowed_origins = {
-            "https://www.marketlensanalytics.in",
-            "https://marketlensanalytics.in",
-            "https://app.marketlensanalytics.in",
-            "https://valucore.ai",
-            "https://www.valucore.ai",
-            "https://app.valucore.ai",
-        }
-        pub_url = os.environ.get("PUBLIC_APP_URL", "").strip().rstrip("/")
-        if pub_url:
-            allowed_origins.add(pub_url)
+        # Only origins we actually control. Never hard-code domains we do not own:
+        # whoever registers them would become a trusted CORS origin.
+        allowed_origins = {DEFAULT_PUBLIC_URL, public_app_url()}
         extra_cors = os.environ.get("CORS_ALLOWED_ORIGINS", "")
         for item in extra_cors.split(","):
             clean_o = item.strip().rstrip("/")
@@ -206,7 +201,9 @@ def _read_page(filename: str) -> str:
     page = PROJECT_ROOT / "src" / "portal" / filename
     if not page.is_file():
         raise HTTPException(status_code=500, detail=f"{filename} is missing from the deployment image.")
-    return page.read_text(encoding="utf-8")
+    # Pages are written against the default address; serve them with the configured one
+    # so canonical/OG/SEO links follow the domain without editing HTML.
+    return page.read_text(encoding="utf-8").replace(DEFAULT_PUBLIC_URL, public_app_url())
 
 
 # Links issued before the landing page existed (email verification, password reset,

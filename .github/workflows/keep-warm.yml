@@ -1,0 +1,29 @@
+name: Keep app warm
+
+# Render's free tier sleeps after 15 idle minutes (about a minute of cold start).
+# One free service gets 750 hours a month, enough to stay awake 24/7,
+# so a ping every 10 minutes keeps the first visit fast. Public repos run Actions free.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping health endpoint
+        env:
+          # Set the PUBLIC_APP_URL repository variable once the custom domain is live.
+          APP_URL: ${{ vars.PUBLIC_APP_URL || 'https://valucore.onrender.com' }}
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 90 "$APP_URL/api/v1/health") || code=000
+            echo "attempt $attempt: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "::warning::$APP_URL did not answer 200 (not deployed yet, or down)"

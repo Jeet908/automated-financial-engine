@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from src.runtime_config import is_production
 import shutil
 import time
 from pathlib import Path
@@ -250,10 +251,7 @@ def live_scrape(
             db.rollback()
         except Exception:
             logger.exception("Database rollback failed after valuation error.")
-        _is_prod = (
-            os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
-            or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
-        )
+        _is_prod = is_production()
         raise HTTPException(
             status_code=500,
             detail="Valuation pipeline initialization error." if _is_prod else f"Valuation pipeline initialization error: {exc}",
@@ -319,10 +317,7 @@ async def inspect_upload(
     except HTTPException:
         raise
     except Exception as exc:
-        _is_prod = (
-            os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}
-            or bool(os.environ.get("RAILWAY_ENVIRONMENT"))
-        )
+        _is_prod = is_production()
         raise HTTPException(
             status_code=422,
             detail="Pre-flight inspection failed. Verify the file format and statement structure." if _is_prod else f"Pre-flight inspection failed: {exc}",

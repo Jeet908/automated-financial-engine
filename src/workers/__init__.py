@@ -1,1 +1,1 @@
-"""Celery workers package for MarketLens Analytics."""
+"""Celery workers package for ValuCore."""

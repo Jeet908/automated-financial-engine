@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Security updates and patches are applied to the `main` branch and the current production deployment of **MarketLens Analytics**.
+Security updates and patches are applied to the `main` branch and the current production deployment of **ValuCore**.
 
 ## Reporting a Vulnerability
 
@@ -10,7 +10,7 @@ We take security and client financial data confidentiality seriously. **Please d
 
 If you discover a security issue (e.g., authentication bypass, tenant-isolation flaw, secret exposure, or XSS/CSRF/injection vector):
 
-1. Email **`security@marketlensanalytics.in`** (or the operator support address configured in `PUBLIC_SUPPORT_EMAIL`) with:
+1. Report privately through GitHub's advisory form at https://github.com/Jeet908/automated-financial-engine/security/advisories/new (or the operator support address configured in `PUBLIC_SUPPORT_EMAIL`) with:
    - A clear description of the vulnerability and affected endpoint/module.
    - Steps to reproduce or a minimal proof-of-concept.
    - Any potential impact assessment.

@@ -332,7 +332,7 @@ def run_gtm_pipeline(
     sent_log_path: Path = DEFAULT_SENT_LOG_PATH,
     suppression_path: Optional[Path] = DEFAULT_SUPPRESSION_PATH,
     suppressed_emails: Optional[set[str]] = None,
-    app_url: str = "https://valucore.up.railway.app",
+    app_url: str = "https://valucore.onrender.com",
     dry_run: bool = True,
 ) -> Dict[str, Any]:
     """Execute the 4-agent GTM pipeline end-to-end."""

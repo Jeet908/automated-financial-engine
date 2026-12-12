@@ -6,7 +6,7 @@
 [![Balance Sheet Plug: 0.00](https://img.shields.io/badge/Balance%20Sheet%20Plug-0.000-brightgreen.svg)]()
 [![Model Quality: Institutional Grade](https://img.shields.io/badge/Model%20Quality-Wall%20Street%20Standard-blue.svg)]()
 
-> **Live Portal:** `https://valucore.up.railway.app`
+> **Live Portal:** `https://valucore.onrender.com`
 >
 > **An autonomous, production-ready quantitative financial engineering platform that builds, stress-tests, audits, and packages full 3-statement financial models, multi-method valuations (DCF, Trading Comps, LBO), 2D sensitivity heatmaps, 5-Way DuPont ROE waterfalls, C-Suite operational diagnostics, and 10,000-iteration Monte Carlo simulations with zero manual plugs.**
 

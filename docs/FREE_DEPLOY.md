@@ -1,0 +1,52 @@
+# Free domain and hosting for ValuCore ($0)
+
+```
+visitor → valucore.dpdns.org (free domain, DigitalPlat)
+        → Cloudflare free (DNS, HTTPS, CDN, WAF, DDoS protection)
+        → Render free web service (the Python app)
+        → Neon free Postgres (user accounts and billing records)
+GitHub Actions free cron → pings /api/v1/health every 10 min (no cold starts)
+```
+
+## Why not AWS, and what Cloudflare can and can't do
+- **AWS:** new accounts get up to $200 in credits on the Free plan. The account then closes after 6 months, or sooner if the credits run out. After that the app either stops or starts billing. That is a time-limited trial, not free hosting.
+- **Cloudflare Workers can't run this app.** The free plan allows 10 ms of CPU time per request and 128 MB of memory. A DCF/LBO/Monte Carlo run with pandas, openpyxl and reportlab needs seconds of CPU.
+- **Cloudflare can't give you a domain.** It sells domains at cost and has no free ones.
+- **Cloudflare is still used here**, for what its free plan does well: DNS, HTTPS, caching, the firewall and DDoS protection in front of the app.
+
+## Free domain: DigitalPlat FreeDomain
+- DigitalPlat is the largest free-domain project on GitHub, with about 210k stars and more than 500k domains registered (github.com/DigitalPlatDev/FreeDomain).
+- Available endings: `.dpdns.org`, `.us.kg`, `.qzz.io`, `.xx.kg` and `.qd.je`.
+- It lets you set custom nameservers, which is what lets Cloudflare manage the domain.
+- Fallback if it's down: `valucore.is-a.dev`, from github.com/is-a-dev/register (12k stars). You claim it by opening a pull request with a small JSON file.
+
+## Steps (you do these in the browser; Claude can't create accounts or enter secrets for you)
+1. **Neon** (neon.tech): create project `valucore` and copy the connection string, which ends in `?sslmode=require`.
+2. **Encryption key:** generate one locally:
+   ```powershell
+   py -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+3. **Render:** sign up with GitHub, then New → Blueprint → `automated-financial-engine`.
+   - Paste `DATABASE_URL`, `TOKEN_ENCRYPTION_KEY` and an `ADMIN_API_TOKEN` (any long random string).
+   - Deploy, then check that `https://valucore.onrender.com/api/v1/health` returns 200.
+4. **Free domain:** register `valucore.dpdns.org` at dash.domain.digitalplat.org.
+5. **Cloudflare (free plan):**
+   - Choose Add a site → `valucore.dpdns.org`.
+   - Copy the two Cloudflare nameservers into the DigitalPlat dashboard.
+6. **Connect the domain:**
+   - In Cloudflare DNS, add a CNAME record: name `@`, target `valucore.onrender.com`, proxied.
+   - In Render, under Settings → Custom Domains, add `valucore.dpdns.org`.
+   - In Cloudflare, set SSL/TLS to **Full (strict)**.
+7. **Switch the app to the domain** in Render's environment settings:
+   - `PUBLIC_APP_URL=https://valucore.dpdns.org`
+   - `ALLOWED_HOSTS=valucore.dpdns.org,valucore.onrender.com`
+   - `TRUST_CLOUDFLARE=1`
+
+   Canonical links, CORS, SEO tags, email links and SAML URLs all follow automatically.
+8. **Keep it warm:** in GitHub, go to Settings → Secrets and variables → Actions → Variables and add `PUBLIC_APP_URL=https://valucore.dpdns.org`. The `keep-warm` workflow then pings it every 10 minutes. One free service gets 750 hours a month, which covers running 24/7.
+
+## Limits to know
+- Free instances have no persistent disk, so generated files are lost on restart. Customer records are safe in Neon.
+- Free instances have 512 MB of RAM, so the blueprint runs one worker.
+- Free domains are sometimes blocked by corporate email filters. Buy a `.com` after the first revenue: changing `PUBLIC_APP_URL` is the only code-side change.
+- Keep the Railway service until the new domain is healthy, then delete it.

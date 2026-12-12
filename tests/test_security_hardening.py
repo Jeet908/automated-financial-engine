@@ -37,7 +37,7 @@ def test_sandbox_activate_and_demo_checkout_blocked_in_production(monkeypatch):
 
 
 def test_stripe_checkout_rejects_open_redirect_urls():
-    base = "https://marketlensanalytics.in"
+    base = "https://valucore.onrender.com"
     assert _validate_redirect_url(None, base, f"{base}/?checkout=success") == f"{base}/?checkout=success"
     assert _validate_redirect_url(f"{base}/billing/done", base, f"{base}/?checkout=success") == f"{base}/billing/done"
 
