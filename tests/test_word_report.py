@@ -60,7 +60,7 @@ def test_report_states_engine_figures_and_leaves_valuer_fields_open():
     assert RESULT["merkle_root_sha256"] in text
     # The engine never invents client, purpose or valuation date: the valuer fills them in.
     assert "[client name and address]" in text
-    assert "Rule 11UA" in text
+    assert "[e.g. fundraise, ESOP, internal decision]" in text
     assert "Registration number" in text
 
 
@@ -77,6 +77,34 @@ def test_non_inr_values_are_in_billions_unless_unit_given():
     assert "USD 2,252.53 B" in _text(usd)
     explicit = build_word_report({"company": {"name": "X", "currency": "USD", "unit": "M", "equity_value": 12.0}})
     assert "USD 12.00 M" in _text(explicit)
+
+
+def test_purpose_versions_name_the_rule_and_add_a_checklist():
+    from src.portal.report_purposes import PURPOSES
+
+    general = _text(build_word_report(RESULT, purpose=PURPOSES["general"]))
+    assert "Regulatory points" in general and "Rule 11UA sets out" not in general
+
+    rule = _text(build_word_report(RESULT, purpose=PURPOSES["rule_11ua"]))
+    assert "Valuation Report under Rule 11UA of the Income-tax Rules, 1962" in rule
+    assert "Fair market value of unquoted equity shares under Rule 11UA" in rule
+    assert "☐ Signatory's eligibility to issue this report is confirmed" in rule
+    assert "not legal advice" in rule
+
+    fema = _text(build_word_report(RESULT, purpose=PURPOSES["fema"]))
+    assert "FEMA (Non-debt Instruments) Rules, 2019" in fema
+    assert "arm's length" in fema
+
+    act = _text(build_word_report(RESULT, purpose=PURPOSES["companies_act"]))
+    assert "Section 247 of the Companies Act, 2013" in act
+    assert "registered valuer" in act
+
+
+def test_unknown_purpose_falls_back_to_general():
+    from src.portal.report_purposes import get_purpose
+
+    assert get_purpose("nonsense").key == "general"
+    assert get_purpose(" FEMA ").key == "fema"
 
 
 def test_filename_is_safe():
@@ -107,6 +135,14 @@ def test_download_returns_docx_only_to_the_owning_tenant():
     assert response.headers["content-type"] == DOCX_MEDIA_TYPE
     assert "KAVERI_Valuation_Report_DRAFT.docx" in response.headers["content-disposition"]
     assert "Kaveri Foods Pvt Ltd" in _text(response.content)
+
+    fema = client.get(f"/api/v1/jobs/{job_id}/report.docx?purpose=fema", headers={"X-API-Key": secret})
+    assert fema.status_code == 200
+    assert "KAVERI_FEMA_Valuation_Report_DRAFT.docx" in fema.headers["content-disposition"]
+    assert "FEMA (Non-debt Instruments) Rules, 2019" in _text(fema.content)
+
+    bad = client.get(f"/api/v1/jobs/{job_id}/report.docx?purpose=../../etc", headers={"X-API-Key": secret})
+    assert bad.status_code == 422
 
     foreign = client.get(f"/api/v1/jobs/{job_id}/report.docx", headers={"X-API-Key": other_secret})
     assert foreign.status_code == 404

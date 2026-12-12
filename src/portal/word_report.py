@@ -14,6 +14,8 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt, RGBColor
 
+from .report_purposes import GENERAL, ReportPurpose
+
 BRAND_GREEN = RGBColor(0x05, 0x96, 0x69)
 MUTED = RGBColor(0x46, 0x57, 0x4F)
 FILL_IN = RGBColor(0xB4, 0x53, 0x09)
@@ -80,13 +82,15 @@ def _table(doc: Document, rows: list[tuple[str, str]], header: tuple[str, str] |
 
 
 def _heading(doc: Document, text: str) -> None:
-    heading = doc.add_heading(text, level=1)
+    number = getattr(doc, "_valucore_section", 0) + 1
+    doc._valucore_section = number
+    heading = doc.add_heading(f"{number}. {text}", level=1)
     for run in heading.runs:
         run.font.color.rgb = BRAND_GREEN
 
 
-def _cover(doc: Document, company: Mapping[str, Any], generated: str) -> None:
-    title = doc.add_heading("Valuation Report", level=0)
+def _cover(doc: Document, company: Mapping[str, Any], generated: str, purpose: ReportPurpose) -> None:
+    title = doc.add_heading(purpose.title, level=0)
     title.alignment = WD_ALIGN_PARAGRAPH.LEFT
     subject = doc.add_paragraph()
     run = subject.add_run(str(company.get("name") or "Subject company"))
@@ -100,17 +104,20 @@ def _cover(doc: Document, company: Mapping[str, Any], generated: str) -> None:
     note_run.italic = True
 
 
-def _engagement(doc: Document) -> None:
-    _heading(doc, "1. Engagement")
+def _engagement(doc: Document, purpose: ReportPurpose) -> None:
+    _heading(doc, "Engagement")
     _labelled_line(doc, "Client", fill_hint="client name and address")
-    _labelled_line(doc, "Purpose of valuation", fill_hint="e.g. issue of shares under Rule 11UA, FEMA pricing, ESOP, Companies Act s.247")
+    if purpose.purpose_line:
+        _labelled_line(doc, "Purpose of valuation", purpose.purpose_line)
+    else:
+        _labelled_line(doc, "Purpose of valuation", fill_hint="e.g. fundraise, ESOP, internal decision")
     _labelled_line(doc, "Valuation date", fill_hint="date")
-    _labelled_line(doc, "Standard applied", fill_hint="e.g. ICAI Valuation Standards 2018 / IVS")
+    _labelled_line(doc, "Standard applied", fill_hint=purpose.standard_hint)
     _labelled_line(doc, "Premise of value", fill_hint="e.g. going concern, fair market value")
 
 
 def _subject(doc: Document, company: Mapping[str, Any]) -> None:
-    _heading(doc, "2. Subject company")
+    _heading(doc, "Subject company")
     _table(doc, [
         ("Name", str(company.get("name") or "Not available")),
         ("Identifier / ticker", str(company.get("ticker") or "Not available")),
@@ -121,7 +128,7 @@ def _subject(doc: Document, company: Mapping[str, Any]) -> None:
 
 
 def _methodology(doc: Document, company: Mapping[str, Any]) -> None:
-    _heading(doc, "3. Approach and method")
+    _heading(doc, "Approach and method")
     doc.add_paragraph(
         "Income approach: discounted cash flow (DCF). Free cash flows were projected from a linked, "
         "balanced three-statement model and discounted at the weighted average cost of capital (WACC), "
@@ -147,7 +154,7 @@ def aggregate_unit(company: Mapping[str, Any]) -> str:
 def _conclusion(doc: Document, company: Mapping[str, Any]) -> None:
     currency = str(company.get("currency") or "")
     unit_suffix = f" {aggregate_unit(company)}"
-    _heading(doc, "4. Summary of value")
+    _heading(doc, "Summary of value")
     rows = [
         ("Enterprise value", _money(company.get("enterprise_value"), currency, unit_suffix)),
         ("Equity value", _money(company.get("equity_value"), currency, unit_suffix)),
@@ -172,7 +179,7 @@ def _range(doc: Document, monte_carlo: Mapping[str, Any] | None, currency: str) 
     rows = [(label, _money(monte_carlo.get(key), currency)) for label, key in percentiles if monte_carlo.get(key) is not None]
     if not rows:
         return
-    _heading(doc, "5. Range of value")
+    _heading(doc, "Range of value")
     doc.add_paragraph(
         "Per-share value across 10,000 simulated combinations of growth, margin and discount-rate assumptions:"
     )
@@ -180,7 +187,7 @@ def _range(doc: Document, monte_carlo: Mapping[str, Any] | None, currency: str) 
 
 
 def _checks(doc: Document, audit: Mapping[str, Any] | None, merkle_root: str | None) -> None:
-    _heading(doc, "6. Model integrity and sources")
+    _heading(doc, "Model integrity and sources")
     audit = audit or {}
     status = "Passed" if audit.get("is_valid") else str(audit.get("overall_status") or "Not available")
     rows = [("Accounting checks", status), ("Largest balance difference", f"{_num(audit.get('max_discrepancy')) or 0.0:.2f}")]
@@ -195,27 +202,46 @@ def _checks(doc: Document, audit: Mapping[str, Any] | None, merkle_root: str | N
 
 
 def _conditions_and_signature(doc: Document) -> None:
-    _heading(doc, "7. Assumptions and limiting conditions")
+    _heading(doc, "Assumptions and limiting conditions")
     for condition in LIMITING_CONDITIONS:
         doc.add_paragraph(condition, style="List Number")
-    _heading(doc, "8. Valuer's declaration and signature")
+    _heading(doc, "Valuer's declaration and signature")
     _fill_in(doc.add_paragraph(), "valuer's statement of independence and conclusion of value")
     for label in ("Name of registered valuer", "Registration number", "Place", "Date", "Signature"):
         _labelled_line(doc, label, fill_hint="")
 
 
-def build_word_report(result: Mapping[str, Any], generated_at: datetime | None = None) -> bytes:
+def _regulatory(doc: Document, purpose: ReportPurpose) -> None:
+    _heading(doc, "Regulatory points and valuer's checklist")
+    if purpose.regulatory_points:
+        doc.add_paragraph(
+            "Points the valuer should confirm against the current text of the rules before signing. "
+            "This is a working checklist, not legal advice."
+        ).runs[0].italic = True
+        for point in purpose.regulatory_points:
+            doc.add_paragraph(point, style="List Bullet")
+    for item in purpose.checklist:
+        doc.add_paragraph(f"☐ {item}")
+
+
+def build_word_report(
+    result: Mapping[str, Any],
+    generated_at: datetime | None = None,
+    purpose: ReportPurpose | None = None,
+) -> bytes:
     """Return the .docx bytes for a finished valuation result."""
+    purpose = purpose or GENERAL
     company = result.get("company") or {}
     generated = (generated_at or datetime.now(timezone.utc)).strftime("%d %B %Y")
     doc = Document()
     doc.styles["Normal"].font.name = "Calibri"
     doc.styles["Normal"].font.size = Pt(11)
 
-    _cover(doc, company, generated)
-    _engagement(doc)
+    _cover(doc, company, generated, purpose)
+    _engagement(doc, purpose)
     _subject(doc, company)
     _methodology(doc, company)
+    _regulatory(doc, purpose)
     _conclusion(doc, company)
     _range(doc, result.get("monte_carlo"), str(company.get("currency") or ""))
     _checks(doc, result.get("accounting_audit"), result.get("merkle_root_sha256"))
@@ -226,7 +252,8 @@ def build_word_report(result: Mapping[str, Any], generated_at: datetime | None =
     return buffer.getvalue()
 
 
-def report_filename(result: Mapping[str, Any]) -> str:
+def report_filename(result: Mapping[str, Any], purpose: ReportPurpose | None = None) -> str:
     company = result.get("company") or {}
     stem = "".join(ch for ch in str(company.get("ticker") or company.get("name") or "company") if ch.isalnum() or ch in "-_")
-    return f"{stem or 'company'}_Valuation_Report_DRAFT.docx"
+    tag = "" if purpose is None or purpose.key == "general" else f"_{purpose.key.upper()}"
+    return f"{stem or 'company'}{tag}_Valuation_Report_DRAFT.docx"

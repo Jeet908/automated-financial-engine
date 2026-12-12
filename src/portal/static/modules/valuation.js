@@ -540,7 +540,21 @@ export function renderLiveDashboard(data) {
     setFileLink('btn-preview-pdf', files.pdf_tearsheet ? `${files.pdf_tearsheet}?inline=true` : null);
     setFileLink('btn-dl-pptx', files.pptx_pitchbook);
     const jobFileUrl = files.xlsx_model || files.pdf_tearsheet || '';
-    setFileLink('btn-dl-docx', jobFileUrl ? jobFileUrl.replace(/\/files\/[^/?]+$/, '/report.docx') : null);
+    const docxBase = jobFileUrl ? jobFileUrl.replace(/\/files\/[^/?]+$/, '/report.docx') : null;
+    const purposeSelect = document.getElementById('docx-purpose');
+    const updateDocxLink = () => {
+        const base = purposeSelect ? purposeSelect.dataset.base : docxBase;
+        const purpose = purposeSelect ? purposeSelect.value : 'general';
+        setFileLink('btn-dl-docx', base ? `${base}?purpose=${encodeURIComponent(purpose)}` : null);
+    };
+    if (purposeSelect) {
+        purposeSelect.dataset.base = docxBase || '';
+        if (!purposeSelect.dataset.bound) {
+            purposeSelect.dataset.bound = 'true';
+            purposeSelect.addEventListener('change', updateDocxLink);
+        }
+    }
+    updateDocxLink();
     setFileLink('btn-dl-memo', files.investment_memo_md);
     setFileLink('btn-dl-audit', files.audit_certificate_json);
     setFileLink('hub-dl-zip', files.zip_pack);
