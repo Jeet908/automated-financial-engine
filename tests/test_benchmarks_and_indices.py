@@ -60,8 +60,7 @@ def test_accounting_benchmark_runner_and_reports():
         assert r_det["audit_certificate_status"] == "PASSED"
 
     # 3. Verify physical files were generated
-    report_file = Path(__file__).resolve().parent.parent / "benchmarks" / "BENCHMARK_REPORT.md"
-    json_file = Path(__file__).resolve().parent.parent / "benchmarks" / "benchmark_results.json"
+    from benchmarks.run_benchmark import JSON_FILE as json_file, REPORT_FILE as report_file
 
     assert report_file.exists(), "BENCHMARK_REPORT.md was not generated"
     assert json_file.exists(), "benchmark_results.json was not generated"

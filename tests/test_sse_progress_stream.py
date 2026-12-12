@@ -186,7 +186,7 @@ def test_sse_stream_tenant_isolation_404():
     assert res_none.status_code == 404
 
 
-def test_milestone_instrumentation_live_scrape():
+def test_milestone_instrumentation_live_scrape(tmp_path):
     """
     Verify discover_and_run emits all 6 computational milestones:
     15% (ingestion), 32% (statements), 50% (wacc_dcf), 70% (monte_carlo),
@@ -194,7 +194,7 @@ def test_milestone_instrumentation_live_scrape():
     """
     test_job_id = f"test-milestones-{uuid.uuid4()}"
 
-    result = discover_and_run(domain="Consumer", job_id=test_job_id)
+    result = discover_and_run(domain="Consumer", job_id=test_job_id, workspace_root=tmp_path)
     assert result is not None
     assert "company" in result
 

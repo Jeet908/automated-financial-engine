@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,7 +19,7 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-INPUTS_DIR = PROJECT_ROOT / "inputs"
+INPUTS_DIR = Path(os.environ.get("VALUCORE_INPUTS_DIR") or PROJECT_ROOT / "inputs")
 UNIVERSE_CACHE_PATH = INPUTS_DIR / "top100_universe.json"
 
 # -------------------------------------------------------------------------

@@ -19,8 +19,11 @@ Ship to staging first. These changes make production fail loudly instead of degr
 - Full suite: 171 passed.
 - Browser: landing renders on desktop and mobile (no horizontal overflow, no console errors); counters, doodle strokes, sticky steps and ticker animate; reduced-motion supported; legacy email link redirects to `/app`.
 
+## Test isolation (fixed)
+`tests/conftest.py` points the portal DB (`MARKETLENS_DATA_DIR`), scraper output (`VALUCORE_INBOX_DIR`, `VALUCORE_INPUTS_DIR`) and benchmark reports (`VALUCORE_BENCHMARK_DIR`) at a per-run temp dir. Three tests that bypassed this were fixed (benchmark paths, an `os.environ` wipe, and `discover_and_run` without a workspace). Verified: full suite leaves `benchmarks/`, `client_inbox/` and `inputs/` byte-for-byte unchanged.
+
 ## Known gaps (not done)
-- Tests write into committed data (`benchmarks/`, `client_inbox/`, `inputs/`) and a persistent portal DB; they need tmp dirs.
+- Git-ignored build output (`outputs/`, `artifacts/`, `client_outbox/`, `data/lake/snapshots/`) is still written by some tests; harmless to git but not yet isolated.
 - ~25 swallowed exceptions remain outside the portal (ingestion, telemetry, datalake).
 - Dependencies unpinned; client spreadsheets still committed; `print()` in library code.
 - Coverage still thin for SAML (21%), mailer (24%), ingestion API (35%).

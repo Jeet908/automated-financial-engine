@@ -51,7 +51,10 @@ def test_postgresql_engine_normalization_and_pooling():
         assert norm_url.startswith("postgresql+psycopg2://")
 
     # Verify fallback to sqlite when DATABASE_URL is unset
-    with patch.dict(os.environ, {}, clear=True):
+    # Remove only DATABASE_URL: clearing the whole environment also wiped the test-isolation
+    # paths (see conftest.py) while background jobs from earlier tests were still writing.
+    with patch.dict(os.environ):
+        os.environ.pop("DATABASE_URL", None)
         fallback_url = _database_url()
         assert fallback_url.startswith("sqlite:///")
 

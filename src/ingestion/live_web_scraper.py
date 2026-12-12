@@ -380,9 +380,10 @@ class LiveWebScraper:
     Autonomous multi-source financial scraper and dual-format output generator.
     """
 
-    def __init__(self, output_inbox: str = "client_inbox", output_inputs: str = "inputs"):
-        self.output_inbox = Path(output_inbox)
-        self.output_inputs = Path(output_inputs)
+    def __init__(self, output_inbox: str | None = None, output_inputs: str | None = None):
+        # Env overrides let deployments (and the test suite) keep generated files out of the repo.
+        self.output_inbox = Path(output_inbox or os.environ.get("VALUCORE_INBOX_DIR", "client_inbox"))
+        self.output_inputs = Path(output_inputs or os.environ.get("VALUCORE_INPUTS_DIR", "inputs"))
         self.live_cache_dir = self.output_inputs / "live_cache"
         self.output_inbox.mkdir(parents=True, exist_ok=True)
         self.output_inputs.mkdir(parents=True, exist_ok=True)
